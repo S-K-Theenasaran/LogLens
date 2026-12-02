@@ -15,7 +15,10 @@ from loglens.storage.database import (
 from loglens.incidents.live_incident_grouper import (
     group_live_incidents,
 )
-
+from loglens.security.storage import (
+    initialize_security_database,
+    load_security_events,
+)
 
 st.set_page_config(
     page_title="LogLens",
@@ -24,6 +27,7 @@ st.set_page_config(
 )
 
 initialize_database()
+initialize_security_database()
 
 st.title("🔍 LogLens")
 
@@ -114,7 +118,7 @@ def live_monitoring():
 
     st.dataframe(
         predictions.tail(100).sort_index(ascending=False),
-        use_container_width=True,
+        width="stretch",
     )
 
     st.subheader("Anomaly Score History")
@@ -153,7 +157,7 @@ def live_monitoring():
                 "start_time",
                 ascending=False,
             ),
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
 
@@ -165,7 +169,7 @@ def live_monitoring():
     else:
         st.dataframe(
             explanations.head(100),
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
 
@@ -229,14 +233,14 @@ def file_analysis():
 
                 st.dataframe(
                     isolation_results,
-                    use_container_width=True,
+                    width="stretch",
                 )
 
                 st.subheader("Local Outlier Factor Results")
 
                 st.dataframe(
                     lof_results,
-                    use_container_width=True,
+                    width="stretch",
                 )
 
                 st.subheader("Detected Incidents")
@@ -245,14 +249,14 @@ def file_analysis():
 
                 st.dataframe(
                     results["isolation_incidents"],
-                    use_container_width=True,
+                    width="stretch",
                 )
 
                 st.write("Local Outlier Factor Incidents")
 
                 st.dataframe(
                     results["lof_incidents"],
-                    use_container_width=True,
+                    width="stretch",
                 )
 
                 st.subheader("Anomaly Explanations")
@@ -261,14 +265,14 @@ def file_analysis():
 
                 st.dataframe(
                     results["isolation_explanations"],
-                    use_container_width=True,
+                    width="stretch",
                 )
 
                 st.write("Local Outlier Factor Explanations")
 
                 st.dataframe(
                     results["lof_explanations"],
-                    use_container_width=True,
+                    width="stretch",
                 )
 
                 st.caption(
@@ -300,7 +304,105 @@ def file_analysis():
 
             except Exception as error:
                 st.error(f"Analysis failed: {error}")
+@st.fragment(run_every="5s")
+def security_monitoring():
 
+    st.header("Security and Failure Monitoring")
+
+    st.caption(
+        "Automatically refreshes every 5 seconds. "
+        "All timestamps are in UTC."
+    )
+
+    events = load_security_events()
+
+    if events.empty:
+        st.info("Waiting for security events...")
+        return
+
+    counts = events["severity"].value_counts()
+
+    col1, col2, col3, col4, col5 = st.columns(5)
+
+    col1.metric("Total Events", len(events))
+    col2.metric("Low", int(counts.get("LOW", 0)))
+    col3.metric("Medium", int(counts.get("MEDIUM", 0)))
+    col4.metric("High", int(counts.get("HIGH", 0)))
+    col5.metric("Critical", int(counts.get("CRITICAL", 0)))
+
+    st.divider()
+
+    st.subheader("Severity Distribution")
+
+    severity_counts = counts.reindex(
+        ["LOW", "MEDIUM", "HIGH", "CRITICAL"],
+        fill_value=0,
+    )
+
+    st.bar_chart(severity_counts)
+
+    st.subheader("Potential Brute-Force Attacks")
+
+    threats = events[
+        events["event_type"] == "POTENTIAL_BRUTE_FORCE"
+    ]
+
+    if threats.empty:
+        st.success("No potential brute-force attacks detected.")
+
+    else:
+        st.dataframe(
+            threats[[
+                "timestamp",
+                "source_ip",
+                "failed_attempts",
+                "severity",
+                "description",
+            ]],
+            hide_index=True,
+            width="stretch",
+        )
+
+    st.divider()
+
+    st.subheader("High and Critical Events")
+
+    urgent = events[
+        events["severity"].isin(["HIGH", "CRITICAL"])
+    ]
+
+    if urgent.empty:
+        st.success("No high or critical events detected.")
+
+    else:
+        st.dataframe(
+            urgent.drop(columns=["slack_sent"]),
+            hide_index=True,
+            width="stretch",
+        )
+
+    st.subheader("Security Event History")
+
+    selected = st.multiselect(
+        "Filter by severity",
+        ["LOW", "MEDIUM", "HIGH", "CRITICAL"],
+        default=["LOW", "MEDIUM", "HIGH", "CRITICAL"],
+    )
+
+    filtered = events[
+        events["severity"].isin(selected)
+    ]
+
+    st.dataframe(
+        filtered.head(200),
+        hide_index=True,
+        width="stretch",
+    )
+
+    st.caption(
+        "Security detections indicate potential threats, "
+        "not confirmed attacks or attacker identities."
+    )
 
 # Dashboard navigation
 
@@ -308,7 +410,11 @@ st.sidebar.title("LogLens Navigation")
 
 mode = st.sidebar.radio(
     "Select monitoring mode",
-    ["Live Monitoring", "File Analysis"],
+    [
+        "Live Monitoring",
+        "Security Monitoring",
+        "File Analysis",
+    ],
 )
 
 st.sidebar.divider()
@@ -317,6 +423,9 @@ st.sidebar.caption("LogLens Monitoring System")
 
 if mode == "Live Monitoring":
     live_monitoring()
+
+elif mode == "Security Monitoring":
+    security_monitoring()
 
 else:
     file_analysis()
