@@ -1,0 +1,22 @@
+{
+  "name": "loglens-connector",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "amqplib": "^2.4.3",
+    "compromise": "^14.21.0",
+    "winston-transport": "^4.9.0"
+  },
+  "private": true,
+  "devDependencies": {
+    "winston": "^3.19.0"
+  }
+}
