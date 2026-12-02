@@ -8,3 +8,5 @@ data/*
 *.sqlite
 *.sqlite3
 .streamlit/secrets.toml
+
+node_modules/
