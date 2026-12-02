@@ -29,6 +29,18 @@ Start-Process -FilePath $python `
     -ArgumentList "-m loglens.live_worker" `
     -WorkingDirectory $PSScriptRoot
 
+Write-Host "Starting security worker..." -ForegroundColor Green
+
+Start-Process -FilePath $python `
+    -ArgumentList "-m loglens.security.worker" `
+    -WorkingDirectory $PSScriptRoot
+
+Write-Host "Starting Slack notification worker..." -ForegroundColor Green
+
+Start-Process -FilePath $python `
+    -ArgumentList "-m loglens.notifications.worker" `
+    -WorkingDirectory $PSScriptRoot
+
 Write-Host "Starting Streamlit dashboard..." -ForegroundColor Green
 
 Start-Process -FilePath $python `
