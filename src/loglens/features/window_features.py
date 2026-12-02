@@ -9,6 +9,7 @@ SEVERITY_LEVELS = (
     "SEVERE",
     "FATAL",
     "DEBUG",
+    "CRITICAL",
 )
 
 
