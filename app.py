@@ -19,6 +19,10 @@ from loglens.security.storage import (
     initialize_security_database,
     load_security_events,
 )
+from loglens.security.heartbeat_monitor import (
+    initialize_heartbeat_monitor,
+    load_backend_status,
+)
 
 st.set_page_config(
     page_title="LogLens",
@@ -28,7 +32,7 @@ st.set_page_config(
 
 initialize_database()
 initialize_security_database()
-
+initialize_heartbeat_monitor()
 st.title("🔍 LogLens")
 
 st.subheader(
@@ -315,7 +319,34 @@ def security_monitoring():
     )
 
     events = load_security_events()
+    st.subheader("Connected Backend Services")
 
+    backends = load_backend_status()
+
+    online = int(
+        (backends["status"] == "ONLINE").sum()
+    )
+
+    unreachable = int(
+        (backends["status"] == "UNREACHABLE").sum()
+    )
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric("Registered Services", len(backends))
+    col2.metric("Online", online)
+    col3.metric("Unreachable", unreachable)
+
+    if backends.empty:
+        st.info("Waiting for backend heartbeats.")
+    else:
+        st.dataframe(
+            backends,
+            width="stretch",
+            hide_index=True,
+        )
+
+    st.divider()
     if events.empty:
         st.info("Waiting for security events...")
         return
