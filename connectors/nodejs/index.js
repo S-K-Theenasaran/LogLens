@@ -9,9 +9,16 @@ const {
     LogLensTransport
 } = require("./winstonTransport");
 
+const {
+    startHeartbeat,
+    stopHeartbeat
+} = require("./heartbeat");
+
 module.exports = {
     publishLog,
     registerTemplate,
     createSafeLog,
-    LogLensTransport
+    LogLensTransport,
+    startHeartbeat,
+    stopHeartbeat
 };

@@ -16,23 +16,31 @@ from loglens.security.storage import (
     save_security_events,
 )
 
+from loglens.security.heartbeat_monitor import (
+    initialize_heartbeat_monitor,
+    check_backend_heartbeats,
+)
+
 
 def start_security_worker(poll_interval=5):
 
     initialize_database()
     initialize_security_database()
+    initialize_heartbeat_monitor()
 
     print("LogLens security monitoring started.")
+    print("Backend heartbeat monitoring enabled.")
 
     try:
         while True:
+
+            check_backend_heartbeats()
 
             logs = load_live_logs()
 
             if not logs.empty:
 
                 events = detect_security_events(logs)
-
                 threats = detect_brute_force(events)
 
                 combined = pd.concat(
