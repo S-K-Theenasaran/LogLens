@@ -1,198 +1,195 @@
-import os
 import time
-import sqlite3
-import json
+import pandas as pd
 
-from loglens.storage.database import DB_PATH
+from loglens.storage.database import (
+    initialize_database,
+    load_live_logs,
+)
+
+from loglens.security.detector import (
+    detect_security_events,
+    detect_brute_force,
+)
 
 from loglens.security.storage import (
     initialize_security_database,
+    save_security_events,
+    get_notification_start_time,
+    load_pending_alerts,
+    mark_alert_sent,
+)
+
+from loglens.security.heartbeat_monitor import (
+    initialize_heartbeat_monitor,
+    check_backend_heartbeats,
 )
 
 from loglens.notifications.slack import (
     send_slack_alert,
 )
 
-
-COOLDOWN_SECONDS = 300
-
-
-def initialize_notification_worker():
-
-    initialize_security_database()
-
-    with sqlite3.connect(DB_PATH) as connection:
-
-        connection.execute("""
-            CREATE TABLE IF NOT EXISTS notification_state (
-                name TEXT PRIMARY KEY,
-                value INTEGER NOT NULL
-            )
-        """)
-
-        connection.execute("""
-            CREATE TABLE IF NOT EXISTS alert_cooldowns (
-                alert_key TEXT PRIMARY KEY,
-                last_sent REAL NOT NULL
-            )
-        """)
-
-        connection.execute("""
-            CREATE TABLE IF NOT EXISTS suppressed_alerts (
-                event_id INTEGER PRIMARY KEY,
-                suppressed_at REAL NOT NULL
-            )
-        """)
-
-        connection.execute("""
-            INSERT OR IGNORE INTO notification_state
-            (name, value)
-            SELECT
-                'initial_event_id',
-                COALESCE(MAX(id), 0)
-            FROM security_events
-        """)
+from loglens.security.ip_watchlist import (
+    initialize_ip_watchlist,
+    update_ip_watchlist,
+)
 
 
-def get_alert_key(event):
+def process_slack_notifications(notify_after):
 
-    return json.dumps([
-        event["component"],
-        event["event_type"],
-        event["severity"],
-        event.get("source_ip") or "",
-    ])
+    pending = load_pending_alerts(
+        notify_after,
+        limit=10
+    )
 
-
-def is_in_cooldown(event):
-
-    alert_key = get_alert_key(event)
-
-    with sqlite3.connect(DB_PATH) as connection:
-
-        row = connection.execute("""
-            SELECT last_sent
-            FROM alert_cooldowns
-            WHERE alert_key = ?
-        """, (alert_key,)).fetchone()
-
-    if row is None:
-        return False
-
-    return time.time() - row[0] < COOLDOWN_SECONDS
-
-
-def load_pending_alerts():
-
-    with sqlite3.connect(DB_PATH) as connection:
-
-        connection.row_factory = sqlite3.Row
-
-        rows = connection.execute("""
-            SELECT *
-            FROM security_events
-            WHERE severity IN ('HIGH', 'CRITICAL')
-            AND slack_sent = 0
-            AND id NOT IN (
-                SELECT event_id FROM suppressed_alerts
-            )
-            AND id > (
-                SELECT value
-                FROM notification_state
-                WHERE name = 'initial_event_id'
-            )
-            ORDER BY id ASC
-            LIMIT 20
-        """).fetchall()
-
-    return [dict(row) for row in rows]
-
-
-def mark_alert_suppressed(event_id):
-
-    with sqlite3.connect(DB_PATH) as connection:
-
-        connection.execute("""
-            INSERT OR IGNORE INTO suppressed_alerts
-            (event_id, suppressed_at)
-            VALUES (?, ?)
-        """, (event_id, time.time()))
-
-
-def mark_alert_sent(event):
-
-    with sqlite3.connect(DB_PATH) as connection:
-
-        connection.execute("""
-            UPDATE security_events
-            SET slack_sent = 1
-            WHERE id = ?
-        """, (event["id"],))
-
-        connection.execute("""
-            INSERT INTO alert_cooldowns
-            (alert_key, last_sent)
-            VALUES (?, ?)
-            ON CONFLICT(alert_key) DO UPDATE SET
-                last_sent = excluded.last_sent
-        """, (
-            get_alert_key(event),
-            time.time(),
-        ))
-
-
-def start_notification_worker(poll_interval=10):
-
-    if not os.getenv("SLACK_WEBHOOK_URL"):
-        print("Slack webhook is not configured.")
+    if pending.empty:
         return
 
-    initialize_notification_worker()
+    for _, event in pending.iterrows():
 
-    print("LogLens notification worker started.")
-    print("Slack alerts: HIGH and CRITICAL only.")
-    print("Alert cooldown: 300 seconds.")
+        severity = str(
+            event["severity"]
+        ).strip().upper()
+
+        if severity not in {"HIGH", "CRITICAL"}:
+            continue
+
+        try:
+
+            delivered = send_slack_alert(
+                event.to_dict()
+            )
+
+            if delivered:
+
+                mark_alert_sent(event["id"])
+
+                print(
+                    f"Notification delivered: "
+                    f"{severity} | "
+                    f"{event['component']} | "
+                    f"{event['event_type']}"
+                )
+
+            else:
+
+                print(
+                    f"Notification pending: "
+                    f"{event['id']}"
+                )
+
+                break
+
+        except Exception as error:
+
+            print(
+                f"Notification error: "
+                f"{type(error).__name__}"
+            )
+
+            break
+
+
+def start_security_worker(poll_interval=5):
+
+    initialize_database()
+    initialize_security_database()
+    initialize_heartbeat_monitor()
+    initialize_ip_watchlist()
+
+    notify_after = get_notification_start_time()
+
+    last_processed_ip_log_id = 0
+
+    print("LogLens security monitoring started.")
+    print("Backend heartbeat monitoring enabled.")
+    print("Suspicious IP tracking enabled.")
+    print("IPv4 and IPv6 monitoring enabled.")
+    print("Slack notifications enabled.")
+    print("Notification severity: HIGH and CRITICAL only.")
+    print(f"Notification start: {notify_after} UTC")
 
     try:
 
         while True:
 
-            alerts = load_pending_alerts()
+            try:
 
-            for event in alerts:
+                check_backend_heartbeats()
 
-                if is_in_cooldown(event):
+                logs = load_live_logs()
 
-                    mark_alert_suppressed(event["id"])
+                if not logs.empty:
 
-                    print(
-                        f"Repeated alert suppressed: "
-                        f"Event {event['id']}"
+                    # Process newly received logs for IP tracking
+
+                    new_ip_logs = logs[
+                        logs["id"] > last_processed_ip_log_id
+                    ]
+
+                    if not new_ip_logs.empty:
+
+                        new_ip_events = update_ip_watchlist(
+                            new_ip_logs
+                        )
+
+                        last_processed_ip_log_id = int(
+                            new_ip_logs["id"].max()
+                        )
+
+                        if new_ip_events:
+
+                            print(
+                                f"New suspicious IP events: "
+                                f"{new_ip_events}"
+                            )
+
+                    # Detect security incidents
+
+                    events = detect_security_events(
+                        logs
                     )
 
-                    continue
-
-                delivered = send_slack_alert(event)
-
-                if delivered:
-
-                    mark_alert_sent(event)
-
-                    print(
-                        f"Notification recorded: "
-                        f"Event {event['id']}"
+                    threats = detect_brute_force(
+                        events
                     )
 
-                else:
+                    combined = pd.concat(
+                        [events, threats],
+                        ignore_index=True
+                    )
 
-                    print("Delivery failed. Will retry.")
-                    break
+                    if not combined.empty:
+
+                        inserted = save_security_events(
+                            combined
+                        )
+
+                        if inserted:
+
+                            print(
+                                f"New security events "
+                                f"stored: {inserted}"
+                            )
+
+                # Send serious incident notifications
+
+                process_slack_notifications(
+                    notify_after
+                )
+
+            except Exception as error:
+
+                print(
+                    f"Security monitoring error: "
+                    f"{error}"
+                )
 
             time.sleep(poll_interval)
 
     except KeyboardInterrupt:
-        print("Notification worker stopped.")
+
+        print("Security monitoring stopped.")
 
 
 if __name__ == "__main__":
-    start_notification_worker()
+    start_security_worker()

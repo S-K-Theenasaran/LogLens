@@ -10,3 +10,15 @@ data/*
 .streamlit/secrets.toml
 
 node_modules/
+# API secrets
+.env
+.env.*
+!.env.example
+# Temporary application backups
+app.py.bak
+app_backup.py
+
+# Database backups
+data/backups/
+src/loglens/agents/knowledge_base.py.bak
+*.bak
