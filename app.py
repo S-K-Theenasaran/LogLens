@@ -1,3 +1,4 @@
+import json
 import streamlit as st
 import pandas as pd
 import tempfile
@@ -5,7 +6,9 @@ import sqlite3
 
 from pathlib import Path
 
-from loglens.dashboard.technical_reports import technical_reports_page
+from loglens.dashboard.technical_reports import (
+    technical_reports_page,
+)
 
 from loglens.security.ip_watchlist import (
     initialize_ip_watchlist,
@@ -55,7 +58,7 @@ initialize_incident_grouping()
 
 st.title("🔍 LogLens")
 
-st.subheader(
+st.caption(
     "Intelligent System Health and Security Monitoring"
 )
 
@@ -69,7 +72,410 @@ LATEST_ERROR_LIMIT = 10
 
 
 # ==========================================
-# LOAD STORED AI REPORTS
+# LOAD DETAILED AI REPORT
+# ==========================================
+
+def load_detailed_incident_report(group_id):
+
+    with sqlite3.connect(DB_PATH) as connection:
+
+        row = connection.execute("""
+            SELECT report_json
+            FROM technical_incident_reports
+            WHERE incident_id = ?
+              AND ai_summary_available = 1
+              AND report_status != 'REJECTED'
+            ORDER BY updated_at DESC
+            LIMIT 1
+        """, (int(group_id),)).fetchone()
+
+    if row is None:
+        return None
+
+    try:
+
+        report = json.loads(row[0])
+
+        if isinstance(report, dict):
+            return report
+
+    except (json.JSONDecodeError, TypeError):
+        pass
+
+    return None
+
+
+# ==========================================
+# LOAD REPORT QUEUE STATUS
+# ==========================================
+
+def load_investigation_status(group_id):
+
+    with sqlite3.connect(DB_PATH) as connection:
+
+        row = connection.execute("""
+            SELECT status, last_error
+            FROM report_jobs
+            WHERE incident_id = ?
+            ORDER BY updated_at DESC
+            LIMIT 1
+        """, (int(group_id),)).fetchone()
+
+    if row is None:
+        return "NOT_QUEUED", None
+
+    return row[0], row[1]
+
+
+# ==========================================
+# DISPLAY INVESTIGATION STATUS
+# ==========================================
+
+def display_investigation_status(group_id):
+
+    status, reason = load_investigation_status(
+        group_id
+    )
+
+    status = str(status).upper()
+
+    if status == "PENDING":
+
+        st.info(
+            "Investigation queued. LogLens is waiting "
+            "to process this incident."
+        )
+
+    elif status == "PROCESSING":
+
+        st.info(
+            "LogLens is investigating this problem."
+        )
+
+    elif status == "BLOCKED":
+
+        st.warning(
+            "Automatic investigation is currently "
+            "unavailable for this incident."
+        )
+
+    elif status == "COMPLETED":
+
+        st.warning(
+            "Investigation completed, but a usable "
+            "detailed report is unavailable."
+        )
+
+    elif status == "SUPERSEDED":
+
+        st.info(
+            "The previous investigation was superseded "
+            "by newer incident evidence."
+        )
+
+    elif status == "FAILED":
+
+        st.warning(
+            "The investigation could not be completed."
+        )
+
+    else:
+
+        st.info(
+            "An investigation has not yet been queued."
+        )
+
+    if reason:
+
+        with st.expander("Investigation details"):
+
+            st.text(str(reason))
+
+
+# ==========================================
+# DISPLAY DETAILED AI REPORT
+# ==========================================
+
+
+def display_detailed_incident_report(report):
+
+    primary_error = str(
+        report.get("primary_error") or ""
+    )
+
+    if "simulation: true" in primary_error.lower():
+
+        st.info(
+            "Simulated incident. These conditions and "
+            "commands refer to a fictional test environment."
+        )
+
+    # ==========================================
+    # PROBLEM
+    # ==========================================
+
+    st.markdown("### What happened?")
+
+    st.write(
+        report.get("error_summary")
+        or report.get("summary")
+        or report.get("error_explanation")
+        or "A detailed explanation is unavailable."
+    )
+
+    # ==========================================
+    # ROOT CAUSE
+    # ==========================================
+
+    st.markdown("### Why did it happen?")
+
+    explanation = report.get("error_explanation")
+
+    if explanation:
+
+        st.write(explanation)
+
+    causes = report.get("probable_causes", []) or []
+
+    if causes:
+
+        with st.expander("Possible contributing causes"):
+
+            for cause in causes:
+
+                if isinstance(cause, dict):
+
+                    cause = (
+                        cause.get("cause")
+                        or cause.get("description")
+                        or str(cause)
+                    )
+
+                st.write(f"- {cause}")
+
+    if not report.get("root_cause_confirmed", False):
+
+        st.caption(
+            "The diagnosis is based on available evidence "
+            "and has not been independently confirmed."
+        )
+
+    # ==========================================
+    # BUSINESS IMPACT
+    # ==========================================
+
+    st.markdown("### Business impact")
+
+    st.write(
+        report.get("impact")
+        or "The business impact has not been established."
+    )
+
+    st.divider()
+
+    # ==========================================
+    # SOLUTIONS
+    # ==========================================
+
+    st.markdown("### How to fix it")
+
+    st.caption(
+        "Proposed troubleshooting instructions. "
+        "Technical review and human approval are required."
+    )
+
+    actions = report.get("recommended_actions", []) or []
+
+    step_number = 0
+
+    withheld = int(
+        report.get("withheld_action_count", 0) or 0
+    )
+
+    for action in actions:
+
+        if action.get("review_status") != (
+            "MANUAL_REVIEW_REQUIRED"
+        ):
+
+            withheld += 1
+            continue
+
+        step_number += 1
+
+        with st.container(border=True):
+
+            st.markdown(
+                f"**Step {step_number}: "
+                f"{action.get('action', 'Troubleshooting')}**"
+            )
+
+            if action.get("explanation"):
+
+                st.write(action["explanation"])
+
+            if action.get("expected_result"):
+
+                st.markdown("**Expected result**")
+
+                st.write(action["expected_result"])
+
+            if action.get("next_action"):
+
+                st.markdown("**What to do next**")
+
+                st.write(action["next_action"])
+
+            command = action.get("command")
+
+            precautions = action.get("precautions")
+
+            advisories = action.get("advisories", []) or []
+
+            if command or precautions or advisories:
+
+                with st.expander("Technical instructions"):
+
+                    for advisory in advisories:
+
+                        st.warning(advisory)
+
+                    if command:
+
+                        st.caption(
+                            "Confirm the target environment "
+                            "before executing this command."
+                        )
+
+                        st.code(command, language=None)
+
+                    if precautions:
+
+                        st.markdown("**Precautions**")
+
+                        st.write(precautions)
+
+    if step_number == 0:
+
+        st.warning(
+            "No sufficiently supported resolution "
+            "is currently available."
+        )
+
+    if withheld:
+
+        st.warning(
+            "Some proposed solutions require additional "
+            "technical evidence before they can be used."
+        )
+
+    # ==========================================
+    # RECOVERY VERIFICATION
+    # ==========================================
+
+    st.markdown("### How to confirm recovery")
+
+    verification_steps = report.get(
+        "verification_steps", []
+    ) or []
+
+    if verification_steps:
+
+        for step in verification_steps:
+
+            st.write(f"- {step}")
+
+    else:
+
+        st.caption(
+            "Specific recovery verification instructions "
+            "are not available."
+        )
+
+    st.caption(
+        "These checks have not been executed by LogLens."
+    )
+
+    # ==========================================
+    # PREVENTION
+    # ==========================================
+
+    prevention = report.get("prevention", []) or []
+
+    if prevention:
+
+        with st.expander("How to prevent this happening again"):
+
+            for item in prevention:
+
+                st.write(f"- {item}")
+
+    # ==========================================
+    # ORIGINAL ERROR EVIDENCE
+    # ==========================================
+
+    with st.expander("Original error logs"):
+
+        logs = report.get("primary_error_logs", []) or []
+
+        displayed = set()
+
+        for log in logs:
+
+            message = str(
+                log.get("raw_log")
+                or log.get("message")
+                or ""
+            ).strip()
+
+            if not message or message in displayed:
+                continue
+
+            st.code(message, language=None)
+
+            displayed.add(message)
+
+        if not displayed:
+
+            st.write(
+                report.get("exact_error")
+                or "No directly linked error log is available."
+            )
+
+    # ==========================================
+    # ADDITIONAL INVESTIGATION DETAILS
+    # ==========================================
+
+    missing = report.get("missing_information", []) or []
+
+    warnings = report.get("review_warnings", []) or []
+
+    if missing or warnings:
+
+        with st.expander("Additional investigation details"):
+
+            for item in missing:
+
+                st.write(f"- {item}")
+
+            for warning in warnings:
+
+                st.warning(warning)
+
+    st.caption(
+        "LogLens provides proposed solutions. "
+        "Corrective actions are not executed automatically."
+    )
+
+    if report.get("generated_at"):
+
+        st.caption(
+            f"Investigation generated: "
+            f"{report['generated_at']}"
+        )
+
+# ==========================================
+# LOAD BASIC SERVICE REPORT
 # ==========================================
 
 def get_cached_incident_report(incident):
@@ -83,33 +489,20 @@ def get_cached_incident_report(incident):
         "affected_service", "Unknown"
     )
 
-    severity = incident.get(
-        "severity", "Unknown"
-    )
-
     return {
-        "title": f"{service} Incident",
+        "title": f"{service} is unreachable",
 
         "summary": (
-            "An incident has been detected. "
-            "The AI report is pending."
+            f"{service} has stopped sending "
+            "expected health updates."
         ),
 
-        "risk_level": severity.title(),
-
-        "impact": (
-            "Detailed impact assessment is pending."
-        ),
-
-        "recommendation": (
-            f"Review recent logs for {service} "
-            "and investigate the recorded incident."
-        )
+        "recommendation": None
     }
 
 
 # ==========================================
-# LOAD LATEST GROUPED INCIDENTS
+# LOAD RECENT SERIOUS INCIDENTS
 # ==========================================
 
 def load_recent_serious_incidents():
@@ -118,16 +511,36 @@ def load_recent_serious_incidents():
 
         return pd.read_sql_query("""
             SELECT *
-
             FROM grouped_incidents
+            WHERE (
+                UPPER(TRIM(severity))
+                    IN ('HIGH', 'CRITICAL')
 
+                OR (
+                    UPPER(TRIM(severity)) = 'MEDIUM'
+                    AND event_type = 'ML_ANOMALY'
+                )
+            )
+            ORDER BY last_seen DESC, id DESC
+            LIMIT ?
+        """, connection, params=(
+            LATEST_INCIDENT_LIMIT,
+        ))
+# ==========================================
+# LOAD SECURITY INCIDENTS
+# ==========================================
+
+def load_recent_security_incidents():
+
+    with sqlite3.connect(DB_PATH) as connection:
+
+        return pd.read_sql_query("""
+            SELECT *
+            FROM grouped_incidents
             WHERE UPPER(TRIM(severity))
                 IN ('HIGH', 'CRITICAL')
-
             ORDER BY last_seen DESC, id DESC
-
             LIMIT ?
-
         """, connection, params=(
             LATEST_INCIDENT_LIMIT,
         ))
@@ -145,14 +558,10 @@ def load_serious_incident_counts():
             SELECT
                 UPPER(TRIM(severity)),
                 COUNT(*)
-
             FROM grouped_incidents
-
             WHERE UPPER(TRIM(severity))
                 IN ('HIGH', 'CRITICAL')
-
             GROUP BY UPPER(TRIM(severity))
-
         """).fetchall()
 
     return dict(rows)
@@ -175,162 +584,99 @@ def load_group_evidence(group_id):
                 e.description,
                 e.source_ip,
                 e.failed_attempts
-
             FROM security_events e
-
             JOIN grouped_incident_events g
                 ON e.id = g.event_id
-
             WHERE g.incident_id = ?
-
             ORDER BY e.timestamp DESC, e.id DESC
-
             LIMIT 10
-
         """, connection, params=(
             int(group_id),
         ))
 
         source_ips = connection.execute("""
             SELECT DISTINCT e.source_ip
-
             FROM security_events e
-
             JOIN grouped_incident_events g
                 ON e.id = g.event_id
-
             WHERE g.incident_id = ?
-
               AND TRIM(e.source_ip) != ''
-
             ORDER BY e.source_ip
-
         """, (int(group_id),)).fetchall()
 
         delivered_events = connection.execute("""
             SELECT COUNT(*)
-
             FROM security_events e
-
             JOIN grouped_incident_events g
                 ON e.id = g.event_id
-
             WHERE g.incident_id = ?
-
               AND e.slack_sent = 1
-
         """, (int(group_id),)).fetchone()[0]
 
     return evidence, source_ips, delivered_events
 
 
 # ==========================================
-# DISPLAY LATEST GROUPED INCIDENTS
+# DISPLAY CUSTOMER-FACING INCIDENTS
 # ==========================================
 
 def display_latest_incident(events):
 
-    st.subheader(
-        f"Latest {LATEST_INCIDENT_LIMIT} "
-        "High and Critical Incident Groups"
-    )
+    st.header("Detected Problems")
 
     if events.empty:
 
-        st.success(
-            "No serious incident groups recorded."
+        st.info(
+            "No serious incidents have been recorded."
         )
 
         return
 
-    st.caption(
-        f"Showing {len(events)} latest incident groups "
-        "— newest to oldest."
-    )
-
     for _, event in events.iterrows():
+
+        group_id = int(event["id"])
 
         severity = str(
             event["severity"]
         ).strip().upper()
 
-        group_id = int(event["id"])
+        service = str(event["component"])
 
-        # Stable report identity.
-        # Must match the reporting worker exactly.
+        description = str(event["description"])
 
-        incident = {
-
-            "incident_group_id": group_id,
-
-            "event_type": str(
-                event["event_type"]
-            ),
-
-            "severity": severity,
-
-            "affected_service": str(
-                event["component"]
-            ),
-
-            "first_seen": str(
-                event["first_seen"]
-            )
-        }
-
-        # Read the saved report from SQLite.
-        # No Groq API request is made.
-
-        report = get_cached_incident_report(
-            incident
+        report = load_detailed_incident_report(
+            group_id
         )
 
-        evidence, source_ips, delivered_events = (
-            load_group_evidence(group_id)
+        title = (
+            (report or {}).get("title")
+            or description
         )
 
         with st.container(border=True):
 
-            incident_title = (
-                incident["event_type"]
-                .replace("_", " ")
-                .title()
-            )
+            # ----------------------------------
+            # Incident heading
+            # ----------------------------------
+
+            st.subheader(title)
 
             if severity == "CRITICAL":
 
-                st.error(
-                    f"Incident #{group_id} — "
-                    f"{incident_title}"
-                )
+                st.error("Critical severity")
+
+            elif severity == "HIGH":
+
+                st.warning("High severity")
 
             else:
 
-                st.warning(
-                    f"Incident #{group_id} — "
-                    f"{incident_title}"
+                st.info(
+                    f"{severity.title()} severity"
                 )
 
-            col1, col2, col3 = st.columns(3)
-
-            col1.metric(
-                "Risk Level",
-                severity.title()
-            )
-
-            col2.metric(
-                "Affected Service",
-                incident["affected_service"]
-            )
-
-            col3.metric(
-                "Occurrences",
-                int(event["event_count"])
-            )
-
-            st.caption(
-                f"First detected: "
-                f"{event['first_seen']} UTC"
+            st.write(
+                f"**Application:** {service}"
             )
 
             st.caption(
@@ -338,221 +684,380 @@ def display_latest_incident(events):
                 f"{event['last_seen']} UTC"
             )
 
-            # Display accurate Slack delivery status.
+            st.divider()
 
-            if int(event["slack_sent"]) == 1:
+            # ----------------------------------
+            # AI investigation
+            # ----------------------------------
 
-                st.success(
-                    "Slack notification delivered."
-                )
+            if report is not None:
 
-            elif delivered_events > 0:
-
-                st.info(
-                    "Individual event notifications "
-                    "were previously delivered. "
-                    "Grouped delivery is not recorded."
+                display_detailed_incident_report(
+                    report
                 )
 
             else:
 
-                st.caption(
-                    "Slack notification not recorded."
+                st.markdown("### Detected error")
+
+                st.code(
+                    description,
+                    language=None
                 )
+
+                st.markdown("### Investigation")
+
+                display_investigation_status(
+                    group_id
+                )
+
+            # ----------------------------------
+            # Recovery information
+            # ----------------------------------
 
             st.divider()
 
-            # Stored AI report.
-
-            st.markdown("**What happened?**")
-
-            st.write(report["summary"])
-
-            st.markdown("**Potential impact**")
-
-            st.write(report["impact"])
-
-            st.markdown("**Recommended action**")
-
-            st.write(report["recommendation"])
+            st.markdown("### Recovery status")
 
             st.caption(
-                "AI analysis reflects the evidence "
-                "available when the report was generated."
+                "Incident recovery has not "
+                "been confirmed."
             )
 
-            # Local suspicious IP evidence.
-
-            if source_ips:
-
-                st.markdown(
-                    "**Associated Source IP Addresses**"
-                )
-
-                for ip in source_ips:
-
-                    st.code(
-                        ip[0],
-                        language=None
-                    )
+            # ----------------------------------
+            # Optional technical evidence
+            # ----------------------------------
 
             with st.expander(
-                "View latest associated security events"
+                "Additional incident details"
             ):
 
-                st.dataframe(
-                    evidence,
-                    width="stretch",
-                    hide_index=True
+                st.write(
+                    f"Incident ID: {group_id}"
                 )
 
-                st.caption(
-                    "Showing up to 10 associated events. "
-                    "All recorded events remain in SQLite."
+                st.write(
+                    f"First detected: "
+                    f"{event['first_seen']} UTC"
                 )
 
-    st.caption(
-        "Suspicious activity does not necessarily "
-        "indicate a confirmed attack."
-    )
+                st.write(
+                    f"Recorded occurrences: "
+                    f"{int(event['event_count'])}"
+                )
 
 
 # ==========================================
-# DISPLAY ACTIVE SERVICE DISRUPTIONS
+# DISPLAY UNREACHABLE SERVICES
 # ==========================================
+
 
 def display_unreachable_services(backends):
 
-    st.subheader(
-        "Active Service Disruptions"
-    )
-
     if backends.empty:
-
-        st.info(
-            "Waiting for service health information."
-        )
-
         return
 
     offline = backends[
         backends["status"]
         .astype(str)
+        .str.strip()
         .str.upper() == "UNREACHABLE"
     ].copy()
 
     if offline.empty:
+        return
 
-        st.success(
-            "No unreachable services detected."
+    st.header("Service Disruptions")
+
+    for _, service in offline.iterrows():
+
+        service_name = str(service["service"])
+        last_heartbeat = str(service["last_heartbeat"])
+
+        # Retrieve actual errors around or after
+        # the last recorded heartbeat.
+
+        with sqlite3.connect(DB_PATH) as connection:
+
+            errors = pd.read_sql_query("""
+                SELECT timestamp, component, level, message
+                FROM live_log_entries
+                WHERE LOWER(TRIM(component)) =
+                      LOWER(TRIM(?))
+                  AND UPPER(TRIM(level))
+                      IN ('ERROR', 'CRITICAL')
+                  AND datetime(timestamp) >=
+                      datetime(?, '-15 minutes')
+                  AND datetime(timestamp) <=
+                      datetime('now')
+                ORDER BY timestamp DESC, id DESC
+                LIMIT 5
+            """, connection, params=(
+                service_name,
+                last_heartbeat,
+            ))
+
+            related_incident = connection.execute("""
+                SELECT id, description
+                FROM grouped_incidents
+                WHERE LOWER(TRIM(component)) =
+                      LOWER(TRIM(?))
+                  AND UPPER(TRIM(severity))
+                      IN ('HIGH', 'CRITICAL')
+                  AND datetime(last_seen) >=
+                      datetime(?, '-15 minutes')
+                  AND datetime(last_seen) <=
+                      datetime('now')
+                ORDER BY last_seen DESC, id DESC
+                LIMIT 1
+            """, (
+                service_name,
+                last_heartbeat,
+            )).fetchone()
+
+        report = None
+
+        if related_incident is not None:
+
+            group_id = int(related_incident[0])
+
+            report = load_detailed_incident_report(
+                group_id
+            )
+
+        with st.container(border=True):
+
+            st.subheader(
+                f"{service_name} is unreachable"
+            )
+
+            st.error(
+                "Expected health updates are missing"
+            )
+
+            st.caption(
+                f"Last successful heartbeat: "
+                f"{last_heartbeat} UTC"
+            )
+
+            # Actual recorded errors
+
+            st.markdown("### Recorded service errors")
+
+            if not errors.empty:
+
+                for _, error in errors.iterrows():
+
+                    st.code(
+                        str(error["message"]),
+                        language=None
+                    )
+
+                    st.caption(
+                        f"{error['level']} | "
+                        f"{error['timestamp']} UTC"
+                    )
+
+                st.caption(
+                    "These errors occurred near or after "
+                    "the last heartbeat. Their connection "
+                    "to the disruption requires verification."
+                )
+
+            else:
+
+                st.info(
+                    "No matching ERROR or CRITICAL logs "
+                    "were recorded near or after the "
+                    "last successful heartbeat."
+                )
+
+            st.divider()
+
+            # Existing detailed investigation
+
+            if report is not None:
+
+                st.markdown("### Related investigation")
+
+                st.caption(
+                    "This investigation concerns the same "
+                    "service and time period. It may not "
+                    "establish the cause of the heartbeat loss."
+                )
+
+                display_detailed_incident_report(report)
+
+            else:
+
+                st.markdown("### What happened?")
+
+                if related_incident is not None:
+
+                    st.write(
+                        str(related_incident[1])
+                    )
+
+                    st.markdown(
+                        "### Investigation status"
+                    )
+
+                    display_investigation_status(
+                        int(related_incident[0])
+                    )
+
+                else:
+
+                    st.write(
+                        f"{service_name} stopped sending "
+                        "health updates."
+                    )
+
+                st.markdown("### Root cause")
+
+                st.warning(
+                    "The root cause has not been confirmed."
+                )
+
+                st.markdown("### How to investigate")
+
+                if not errors.empty:
+
+                    st.write(
+                        f"1. Investigate the recorded "
+                        f"{service_name} errors shown above."
+                    )
+
+                    st.write(
+                        "2. Check whether these errors "
+                        "prevented the service from responding."
+                    )
+
+                    st.write(
+                        "3. Verify service dependencies "
+                        "and process availability."
+                    )
+
+                else:
+
+                    st.write(
+                        f"1. Verify that the "
+                        f"{service_name} process is running."
+                    )
+
+                    st.write(
+                        "2. Check whether the service can "
+                        "connect to the log publisher."
+                    )
+
+                    st.write(
+                        "3. Verify RabbitMQ connectivity "
+                        "and incoming heartbeat messages."
+                    )
+
+                    st.write(
+                        "4. Check application logs for "
+                        "unreported startup or shutdown errors."
+                    )
+
+            st.divider()
+
+            st.markdown("### Recovery status")
+
+            st.warning(
+                f"Recovery of {service_name} "
+                "has not been confirmed."
+            )
+
+# ==========================================
+# DISPLAY SYSTEM HEALTH
+# ==========================================
+
+def display_system_health(backends):
+
+    st.header("System Health")
+
+    if backends.empty:
+
+        st.info(
+            "Waiting for connected services. "
+            "System health is currently unknown."
         )
 
         return
 
-    offline["last_heartbeat"] = pd.to_datetime(
-        offline["last_heartbeat"],
-        errors="coerce",
-        utc=True
+    statuses = (
+        backends["status"]
+        .astype(str)
+        .str.upper()
     )
 
-    offline = offline.sort_values(
-        "last_heartbeat",
-        ascending=False,
-        na_position="last"
+    total = len(backends)
+
+    online = int(
+        (statuses == "ONLINE").sum()
     )
 
-    st.warning(
-        f"{len(offline)} services are "
-        "currently unreachable."
+    unreachable = int(
+        (statuses == "UNREACHABLE").sum()
     )
 
-    st.caption(
-        "All active service disruptions — "
-        "newest to oldest by last response."
-    )
+    unknown = total - online - unreachable
 
-    st.dataframe(
-        offline[
-            [
-                "service",
-                "status",
-                "last_heartbeat"
-            ]
-        ],
-        width="stretch",
-        hide_index=True
-    )
+    if unreachable == total:
 
-    # Display every unreachable service.
+        st.error(
+            "All registered services are unreachable."
+        )
 
-    for _, service in offline.iterrows():
+    elif unreachable > 0:
+
+        st.warning(
+            "Service disruption detected."
+        )
+
+    elif unknown > 0:
+
+        st.warning(
+            "Some service health statuses are unknown."
+        )
+
+    else:
+
+        st.success(
+            "All registered services are responding."
+        )
+
+    for _, service in backends.iterrows():
 
         service_name = str(
             service["service"]
         )
 
-        incident = {
+        status = str(
+            service["status"]
+        ).upper()
 
-            "event_type": "BACKEND_UNREACHABLE",
+        col1, col2 = st.columns([3, 1])
 
-            "affected_service": service_name,
+        col1.write(f"**{service_name}**")
 
-            "severity": "HIGH",
+        if status == "ONLINE":
 
-            "confirmed_cause": "Unknown",
+            col2.success("Responding")
 
-            "last_heartbeat": str(
-                service["last_heartbeat"]
-            ),
+        elif status == "UNREACHABLE":
 
-            "description": (
-                "The service stopped sending "
-                "expected health updates."
-            )
-        }
+            col2.error("Unreachable")
 
-        report = get_cached_incident_report(
-            incident
-        )
+        else:
 
-        with st.container(border=True):
+            col2.warning("Unknown")
 
-            st.error(
-                f"{service_name} is Unreachable"
-            )
-
-            st.markdown(
-                "**Risk level:** High"
-            )
-
-            st.caption(
-                f"Last response: "
-                f"{service['last_heartbeat']}"
-            )
-
-            st.markdown(
-                "**What happened?**"
-            )
-
-            st.write(report["summary"])
-
-            st.markdown(
-                "**Potential impact**"
-            )
-
-            st.write(report["impact"])
-
-            st.markdown(
-                "**Recommended action**"
-            )
-
-            st.write(
-                report["recommendation"]
-            )
-
-            st.caption(
-                "The exact cause requires verification."
-            )
+    st.caption(
+        "Service availability is based on "
+        "recorded heartbeat information."
+    )
 
 
 # ==========================================
@@ -561,8 +1066,6 @@ def display_unreachable_services(backends):
 
 @st.fragment(run_every="5s")
 def live_monitoring():
-
-    st.header("System Overview")
 
     st.caption(
         "Automatically updates every 5 seconds. "
@@ -573,113 +1076,13 @@ def live_monitoring():
 
     events = load_recent_serious_incidents()
 
-    st.subheader("Overall System Health")
-
-    if backends.empty:
-
-        st.info(
-            "Waiting for connected services. "
-            "System health is not yet known."
-        )
-
-    else:
-
-        statuses = (
-            backends["status"]
-            .astype(str)
-            .str.upper()
-        )
-
-        total = len(backends)
-
-        online = int(
-            (statuses == "ONLINE").sum()
-        )
-
-        unreachable = int(
-            (statuses == "UNREACHABLE").sum()
-        )
-
-        unknown = (
-            total - online - unreachable
-        )
-
-        if unreachable == total:
-
-            st.error(
-                "🔴 All registered services "
-                "are unreachable."
-            )
-
-        elif unreachable > 0:
-
-            st.warning(
-                "🟠 Service Disruption Detected"
-            )
-
-        elif unknown > 0:
-
-            st.warning(
-                "🟠 System Health Partially Unknown"
-            )
-
-        else:
-
-            st.success(
-                "🟢 System Operational"
-            )
-
-        col1, col2, col3 = st.columns(3)
-
-        col1.metric(
-            "Monitored Services",
-            total
-        )
-
-        col2.metric(
-            "Services Online",
-            online
-        )
-
-        col3.metric(
-            "Unreachable Services",
-            unreachable
-        )
-
-        if unknown > 0:
-
-            st.caption(
-                f"Services with unknown status: "
-                f"{unknown}"
-            )
-
-        with st.expander(
-            "View all service statuses"
-        ):
-
-            st.dataframe(
-                backends[
-                    [
-                        "service",
-                        "status",
-                        "last_heartbeat"
-                    ]
-                ],
-                width="stretch",
-                hide_index=True
-            )
+    display_system_health(backends)
 
     st.divider()
 
-    display_unreachable_services(
-        backends
-    )
+    display_unreachable_services(backends)
 
-    st.divider()
-
-    display_latest_incident(
-        events
-    )
+    display_latest_incident(events)
 
 
 # ==========================================
@@ -692,11 +1095,10 @@ def security_monitoring():
     st.header("Security Monitoring")
 
     st.caption(
-        "Automatically updates every 5 seconds. "
-        "All timestamps are in UTC."
+        "Automatically updates every 5 seconds."
     )
 
-    events = load_recent_serious_incidents()
+    events = load_recent_security_incidents()
 
     counts = load_serious_incident_counts()
 
@@ -704,34 +1106,21 @@ def security_monitoring():
 
     critical = counts.get("CRITICAL", 0)
 
-    col1, col2, col3 = st.columns(3)
-
-    col1.metric(
-        "Total Incident Groups",
-        high + critical
-    )
-
-    col2.metric(
-        "High Risk Groups",
-        high
-    )
-
-    col3.metric(
-        "Critical Risk Groups",
-        critical
-    )
-
-    st.divider()
-
-    display_latest_incident(
-        events
+    st.write(
+        f"**Recorded serious incidents:** "
+        f"{high + critical}"
     )
 
     st.caption(
-        "All historical security events remain "
-        "stored in SQLite. "
-        f"Only the latest {LATEST_INCIDENT_LIMIT} "
-        "serious incident groups are displayed."
+        "This view currently includes grouped "
+        "high and critical incidents."
+    )
+
+    display_latest_incident(events)
+
+    st.caption(
+        "Suspicious activity does not necessarily "
+        "indicate a confirmed attack."
     )
 
 
@@ -745,59 +1134,14 @@ def live_incoming_logs():
     st.header("Live Incoming Logs")
 
     st.caption(
-        "Automatically refreshes every 2 seconds. "
+        "Automatically updates every 2 seconds. "
         "All timestamps are in UTC."
     )
 
-    with sqlite3.connect(DB_PATH) as connection:
-
-        total = connection.execute("""
-            SELECT COUNT(*)
-            FROM live_log_entries
-        """).fetchone()[0]
-
-        total_errors = connection.execute("""
-            SELECT COUNT(*)
-
-            FROM live_log_entries
-
-            WHERE UPPER(level)
-                IN ('ERROR', 'CRITICAL')
-
-        """).fetchone()[0]
-
-        latest_id = connection.execute("""
-            SELECT MAX(id)
-            FROM live_log_entries
-        """).fetchone()[0]
-
-    col1, col2, col3 = st.columns(3)
-
-    col1.metric(
-        "Total Stored Logs",
-        total
-    )
-
-    col2.metric(
-        "Stored Errors",
-        total_errors
-    )
-
-    col3.metric(
-        "Latest Log ID",
-        latest_id or 0
-    )
-
-    if total == 0:
-
-        st.info(
-            "Waiting for incoming logs."
-        )
-
-        return
-
     selected_levels = st.multiselect(
+
         "Filter log levels",
+
         [
             "INFO",
             "DEBUG",
@@ -806,6 +1150,7 @@ def live_incoming_logs():
             "ERROR",
             "CRITICAL"
         ],
+
         default=[
             "ERROR",
             "CRITICAL"
@@ -831,14 +1176,11 @@ def live_incoming_logs():
 
     query = f"""
         SELECT
-            id,
             timestamp,
-            level,
             component,
+            level,
             message
-
         FROM live_log_entries
-
         WHERE UPPER(level)
             IN ({placeholders})
     """
@@ -851,7 +1193,6 @@ def live_incoming_logs():
 
     query += """
         ORDER BY timestamp DESC, id DESC
-
         LIMIT ?
     """
 
@@ -868,28 +1209,37 @@ def live_incoming_logs():
             params=parameters
         )
 
-    st.subheader(
-        f"Latest {LATEST_ERROR_LIMIT} Matching Logs"
-    )
-
     if logs.empty:
 
         st.info(
-            "No logs match the selected filters."
+            "No matching logs are available."
         )
 
-    else:
+        return
 
-        st.dataframe(
-            logs,
-            width="stretch",
-            hide_index=True
-        )
+    st.dataframe(
+
+        logs,
+
+        width="stretch",
+
+        hide_index=True,
+
+        column_config={
+
+            "timestamp": "Time (UTC)",
+
+            "component": "Application",
+
+            "level": "Severity",
+
+            "message": "Message"
+        }
+    )
 
     st.caption(
-        "All incoming logs remain stored in SQLite. "
-        f"Only the latest {LATEST_ERROR_LIMIT} "
-        "matching logs are displayed."
+        "Showing the latest matching logs. "
+        "Historical logs remain stored in SQLite."
     )
 
 
@@ -900,14 +1250,10 @@ def live_incoming_logs():
 @st.fragment(run_every="5s")
 def ip_watchlist_page():
 
-    st.header(
-        "Suspicious IP Watchlist"
-    )
+    st.header("Suspicious IP Watchlist")
 
     st.caption(
-        "Local SQLite records. "
-        "Automatically updates every 5 seconds. "
-        "All timestamps are in UTC."
+        "Automatically updates every 5 seconds."
     )
 
     watchlist = load_ip_watchlist()
@@ -915,45 +1261,15 @@ def ip_watchlist_page():
     if watchlist.empty:
 
         st.info(
-            "No suspicious IP addresses "
-            "have been recorded."
+            "No suspicious IP addresses recorded."
         )
 
         return
 
-    col1, col2, col3, col4 = st.columns(4)
-
-    col1.metric(
-        "Tracked IPs",
-        len(watchlist)
-    )
-
-    col2.metric(
-        "IPv4",
-        int(
-            (watchlist["ip_version"] == 4).sum()
-        )
-    )
-
-    col3.metric(
-        "IPv6",
-        int(
-            (watchlist["ip_version"] == 6).sum()
-        )
-    )
-
-    col4.metric(
-        "IP-event Records",
-        int(
-            watchlist["event_count"].sum()
-        )
-    )
-
     st.warning(
-        "These IP addresses require investigation. "
-        "They are not confirmed attackers. "
-        "Review the evidence before applying "
-        "firewall blocks."
+        "These addresses are associated with "
+        "suspicious activity. They are not "
+        "confirmed attackers."
     )
 
     search = st.text_input(
@@ -962,27 +1278,34 @@ def ip_watchlist_page():
     )
 
     risks = st.multiselect(
+
         "Highest recorded risk",
+
         [
             "CRITICAL",
             "HIGH",
             "MEDIUM",
             "LOW"
         ],
+
         default=[
             "CRITICAL",
             "HIGH"
         ],
+
         key="watchlist_risks"
     )
 
     version = st.selectbox(
+
         "IP version",
+
         [
             "All",
             "IPv4",
             "IPv6"
         ],
+
         key="watchlist_version"
     )
 
@@ -1005,60 +1328,63 @@ def ip_watchlist_page():
 
     if version != "All":
 
-        filtered = filtered[
-            filtered["ip_version"] == int(
-                version[-1]
-            )
-        ]
+        version_number = int(version[-1])
 
-    st.caption(
-        f"Showing {len(filtered)} "
-        f"of {len(watchlist)} tracked addresses."
-    )
+        filtered = filtered[
+            filtered["ip_version"]
+            == version_number
+        ]
 
     if filtered.empty:
 
         st.info(
-            "No addresses match the selected filters."
+            "No matching IP addresses."
         )
 
         return
 
     st.dataframe(
+
         filtered,
+
         width="stretch",
+
         hide_index=True,
+
         column_config={
+
             "ip_address": "IP Address",
+
             "ip_version": "IP Version",
+
             "first_seen": "First Seen (UTC)",
+
             "last_seen": "Last Seen (UTC)",
+
             "event_count": "Recorded Events",
+
             "highest_severity": "Highest Risk",
+
             "status": "Investigation Status",
+
             "affected_services": "Affected Services",
+
             "threat_types": "Threat Types"
         }
     )
 
     st.divider()
 
-    st.subheader(
-        "Suspicious IP Evidence"
-    )
-
     selected_ip = st.selectbox(
+
         "Select IP address to investigate",
+
         filtered["ip_address"].tolist(),
+
         key="watchlist_selected_ip"
     )
 
     if selected_ip:
-
-        st.code(
-            selected_ip,
-            language=None
-        )
 
         with sqlite3.connect(DB_PATH) as connection:
 
@@ -1069,33 +1395,25 @@ def ip_watchlist_page():
                     e.event_type,
                     e.severity,
                     l.message
-
                 FROM suspicious_ip_events e
-
                 LEFT JOIN live_log_entries l
                     ON l.id = e.log_id
-
                 WHERE e.ip_address = ?
-
                 ORDER BY
                     e.timestamp DESC,
                     e.log_id DESC
-
                 LIMIT 10
-
             """, connection, params=(
                 selected_ip,
             ))
 
         st.dataframe(
-            evidence,
-            width="stretch",
-            hide_index=True
-        )
 
-        st.caption(
-            "Showing the latest 10 associated "
-            "log records."
+            evidence,
+
+            width="stretch",
+
+            hide_index=True
         )
 
 
@@ -1108,13 +1426,14 @@ def file_analysis():
     st.header("File Analysis")
 
     st.write(
-        "Upload a server log file to detect unusual "
-        "activity using Isolation Forest and "
-        "Local Outlier Factor."
+        "Upload a server log file to identify "
+        "unusual application activity."
     )
 
     uploaded_file = st.file_uploader(
+
         "Upload a server log file",
+
         type=["log", "txt"]
     )
 
@@ -1122,14 +1441,15 @@ def file_analysis():
         return
 
     if not st.button(
+
         "Analyze Log File",
+
         type="primary"
     ):
+
         return
 
     try:
-
-        # Load ML modules only when requested.
 
         from loglens.pipeline import run_pipeline
 
@@ -1148,151 +1468,125 @@ def file_analysis():
             )
 
             with st.spinner(
-                "Analyzing server logs..."
+                "Investigating uploaded logs..."
             ):
 
                 results = run_pipeline(
                     str(file_path)
                 )
 
-        isolation_results = results[
-            "isolation_results"
-        ]
-
-        lof_results = results[
-            "lof_results"
-        ]
-
         st.success(
-            "Log analysis completed!"
+            "Log analysis completed."
         )
 
-        col1, col2, col3 = st.columns(3)
+        st.subheader("Detected unusual activity")
 
-        col1.metric(
-            "Analyzed Windows",
-            len(results["test_features"])
+        isolation_incidents = results.get(
+            "isolation_incidents"
         )
 
-        col2.metric(
-            "Isolation Forest Anomalies",
-            int(
-                isolation_results[
-                    "is_anomaly"
-                ].sum()
+        lof_incidents = results.get(
+            "lof_incidents"
+        )
+
+        has_incidents = False
+
+        if isolation_incidents is not None:
+
+            isolation_df = pd.DataFrame(
+                isolation_incidents
             )
-        )
 
-        col3.metric(
-            "LOF Anomalies",
-            int(
-                lof_results[
-                    "is_anomaly"
-                ].sum()
+            if not isolation_df.empty:
+
+                has_incidents = True
+
+                st.dataframe(
+
+                    isolation_df,
+
+                    width="stretch",
+
+                    hide_index=True
+                )
+
+        if lof_incidents is not None:
+
+            lof_df = pd.DataFrame(
+                lof_incidents
             )
-        )
 
-        st.subheader(
-            "Isolation Forest Results"
-        )
+            if not lof_df.empty:
 
-        st.dataframe(
-            isolation_results,
-            width="stretch"
-        )
+                has_incidents = True
 
-        st.subheader(
-            "Local Outlier Factor Results"
-        )
+                st.dataframe(
 
-        st.dataframe(
-            lof_results,
-            width="stretch"
-        )
+                    lof_df,
 
-        st.subheader(
-            "Detected Incidents"
-        )
+                    width="stretch",
 
-        st.write(
-            "Isolation Forest Incidents"
-        )
+                    hide_index=True
+                )
 
-        st.dataframe(
-            results["isolation_incidents"],
-            width="stretch"
-        )
+        if not has_incidents:
 
-        st.write(
-            "Local Outlier Factor Incidents"
-        )
-
-        st.dataframe(
-            results["lof_incidents"],
-            width="stretch"
-        )
-
-        st.subheader(
-            "Anomaly Explanations"
-        )
-
-        st.write(
-            "Isolation Forest Explanations"
-        )
-
-        st.dataframe(
-            results["isolation_explanations"],
-            width="stretch"
-        )
-
-        st.write(
-            "Local Outlier Factor Explanations"
-        )
-
-        st.dataframe(
-            results["lof_explanations"],
-            width="stretch"
-        )
+            st.info(
+                "No unusual activity was identified "
+                "by the analysis."
+            )
 
         st.caption(
-            "Explanations show differences "
-            "from training averages, "
-            "not exact causes."
+            "Detected anomalies indicate unusual "
+            "behaviour, not necessarily confirmed "
+            "application failures."
         )
 
-        st.subheader(
-            "Anomaly Score History"
-        )
+        # Preserve technical results separately.
 
-        chart1, chart2 = st.columns(2)
+        with st.expander(
+            "Advanced analysis details"
+        ):
 
-        with chart1:
-
-            st.write(
-                "Isolation Forest"
+            st.markdown(
+                "**Isolation Forest results**"
             )
 
-            st.line_chart(
-                isolation_results[
-                    "anomaly_score"
-                ]
+            st.dataframe(
+
+                results["isolation_results"],
+
+                width="stretch"
             )
 
-        with chart2:
-
-            st.write(
-                "Local Outlier Factor"
+            st.markdown(
+                "**Local Outlier Factor results**"
             )
 
-            st.line_chart(
-                lof_results[
-                    "anomaly_score"
-                ]
+            st.dataframe(
+
+                results["lof_results"],
+
+                width="stretch"
             )
 
-        st.info(
-            "Model scores have different scales."
-        )
+            st.markdown(
+                "**Anomaly explanations**"
+            )
+
+            st.dataframe(
+
+                results["isolation_explanations"],
+
+                width="stretch"
+            )
+
+            st.dataframe(
+
+                results["lof_explanations"],
+
+                width="stretch"
+            )
 
     except Exception as error:
 
@@ -1305,12 +1599,12 @@ def file_analysis():
 # DASHBOARD NAVIGATION
 # ==========================================
 
-st.sidebar.title(
-    "LogLens Navigation"
-)
+st.sidebar.title("LogLens")
 
 mode = st.sidebar.radio(
-    "Select monitoring mode",
+
+    "Navigation",
+
     [
         "Live Monitoring",
         "Security Monitoring",
@@ -1324,19 +1618,7 @@ mode = st.sidebar.radio(
 st.sidebar.divider()
 
 st.sidebar.caption(
-    "LogLens Monitoring System"
-)
-
-st.sidebar.caption(
-    "Persistent SQLite Storage"
-)
-
-st.sidebar.caption(
-    "Automatic Incident Grouping"
-)
-
-st.sidebar.caption(
-    "Independent AI Report Generation"
+    "Intelligent Application Monitoring"
 )
 
 

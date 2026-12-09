@@ -236,6 +236,170 @@ def process_new_logs(last_processed_id):
     save_last_processed_log_id(latest_id)
 
     return latest_id
+def process_ml_alerts(last_processed_log_id):
+
+    with sqlite3.connect(DB_PATH, timeout=30) as conn:
+
+        conn.row_factory = sqlite3.Row
+
+        table_exists = conn.execute("""
+            SELECT 1
+            FROM sqlite_master
+            WHERE type = 'table'
+              AND name = 'live_anomaly_alerts'
+        """).fetchone()
+
+        if not table_exists:
+            return
+
+        # Avoid importing the entire historical ML backlog.
+
+        conn.execute("""
+            INSERT OR IGNORE INTO security_processing_state (
+                setting_key,
+                setting_value
+            )
+            SELECT
+                'last_processed_ml_alert_id',
+                COALESCE(MAX(id), 0)
+            FROM live_anomaly_alerts
+            WHERE datetime(window_end) <
+                  datetime('now', '-15 minutes')
+        """)
+
+        checkpoint = conn.execute("""
+            SELECT setting_value
+            FROM security_processing_state
+            WHERE setting_key = 'last_processed_ml_alert_id'
+        """).fetchone()[0]
+
+        alerts = conn.execute("""
+            SELECT *
+            FROM live_anomaly_alerts
+            WHERE id > ?
+            ORDER BY id
+            LIMIT 100
+        """, (checkpoint,)).fetchall()
+
+    for alert in alerts:
+
+        alert = dict(alert)
+
+        with sqlite3.connect(DB_PATH, timeout=30) as conn:
+
+            latest_log_id = conn.execute("""
+                SELECT MAX(id)
+                FROM live_log_entries
+                WHERE component = ?
+                  AND datetime(timestamp) >= datetime(?)
+                  AND datetime(timestamp) < datetime(?)
+            """, (
+                alert["component"],
+                alert["window_start"],
+                alert["window_end"]
+            )).fetchone()[0]
+
+            # Allow ordinary error detection to finish first.
+
+            if (
+                latest_log_id is not None
+                and latest_log_id > last_processed_log_id
+            ):
+                break
+
+            existing_event = conn.execute("""
+                SELECT e.id
+                FROM security_events e
+                WHERE e.component = ?
+                  AND datetime(e.timestamp) >= datetime(?)
+                  AND datetime(e.timestamp) < datetime(?)
+                  AND e.event_type NOT IN (
+                      'ML_ANOMALY',
+                      'BACKEND_UNREACHABLE'
+                  )
+                  AND (
+                      UPPER(e.severity) IN ('HIGH', 'CRITICAL')
+                      OR (
+                          UPPER(e.severity) = 'MEDIUM'
+                          AND e.error_fingerprint IS NOT NULL
+                      )
+                  )
+                LIMIT 1
+            """, (
+                alert["component"],
+                alert["window_start"],
+                alert["window_end"]
+            )).fetchone()
+
+        has_explicit_error = (
+            existing_event is not None
+            and (
+                alert["error_count"] > 0
+                or alert["critical_count"] > 0
+            )
+        )
+
+        if latest_log_id is not None and not has_explicit_error:
+
+            severity = str(
+                alert["priority"]
+            ).upper()
+
+            if severity not in {"HIGH", "MEDIUM"}:
+                severity = "MEDIUM"
+
+            description = (
+                f"Unusual activity detected in "
+                f"{alert['component']} during a "
+                f"{alert['interval_minutes']}-minute "
+                f"monitoring window. "
+                f"{alert['summary']} "
+                "An application failure has not been "
+                "confirmed."
+            )
+
+            event = pd.DataFrame([{
+                "timestamp": alert["window_start"],
+                "component": alert["component"],
+                "source_ip": "",
+                "event_type": "ML_ANOMALY",
+                "severity": severity,
+                "description": description,
+                "failed_attempts": 0,
+                "log_id": None,
+                "error_fingerprint": (
+                    f"ml-alert:{alert['id']}"
+                )
+            }])
+
+            inserted = save_security_events(event)
+
+            if inserted:
+
+                print(
+                    f"ML anomaly forwarded for investigation "
+                    f"| {alert['component']} | {severity}",
+                    flush=True
+                )
+
+        elif has_explicit_error:
+
+            print(
+                f"ML anomaly overlaps an existing "
+                f"application incident | {alert['component']}",
+                flush=True
+            )
+
+        # Advance only after successful processing.
+
+        with sqlite3.connect(DB_PATH, timeout=30) as conn:
+
+            conn.execute("""
+                UPDATE security_processing_state
+                SET setting_value = MAX(setting_value, ?)
+                WHERE setting_key =
+                    'last_processed_ml_alert_id'
+            """, (alert["id"],))
 
 
 # ==========================================
@@ -550,6 +714,9 @@ def start_security_worker(poll_interval=5):
                 check_backend_heartbeats()
 
                 last_processed_id = process_new_logs(
+                    last_processed_id
+                )
+                process_ml_alerts(
                     last_processed_id
                 )
 
