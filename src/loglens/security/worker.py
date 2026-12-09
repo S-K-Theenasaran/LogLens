@@ -1,7 +1,9 @@
+
 import time
 import sqlite3
-
 import pandas as pd
+
+from contextlib import closing
 
 from loglens.storage.database import (
     DB_PATH,
@@ -69,7 +71,9 @@ def initialize_processing_state():
         connection.execute("""
             CREATE TABLE IF NOT EXISTS
             security_processing_state (
+
                 setting_key TEXT PRIMARY KEY,
+
                 setting_value INTEGER NOT NULL
             )
         """)
@@ -77,9 +81,12 @@ def initialize_processing_state():
         connection.execute("""
             INSERT OR IGNORE INTO
             security_processing_state (
+
                 setting_key,
+
                 setting_value
             )
+
             VALUES ('last_processed_log_id', 0)
         """)
 
@@ -94,8 +101,12 @@ def get_last_processed_log_id():
 
         result = connection.execute("""
             SELECT setting_value
+
             FROM security_processing_state
-            WHERE setting_key = 'last_processed_log_id'
+
+            WHERE setting_key =
+                'last_processed_log_id'
+
         """).fetchone()
 
     return int(result[0]) if result else 0
@@ -111,18 +122,224 @@ def save_last_processed_log_id(log_id):
 
         connection.execute("""
             INSERT INTO security_processing_state (
+
                 setting_key,
+
                 setting_value
             )
+
             VALUES ('last_processed_log_id', ?)
 
             ON CONFLICT(setting_key) DO UPDATE SET
 
                 setting_value = MAX(
+
                     security_processing_state.setting_value,
+
                     excluded.setting_value
                 )
+
         """, (int(log_id),))
+
+
+# ==========================================
+# DETECT SAVED SAMPLE ERRORS
+# ==========================================
+
+def detect_sample_errors(new_logs, existing_events):
+
+    if new_logs.empty:
+        return pd.DataFrame()
+
+    existing_ids = set()
+
+    # Avoid duplicate incidents for logs
+    # already detected by existing rules.
+
+    if not existing_events.empty:
+
+        for _, event in existing_events.iterrows():
+
+            log_id = event.get("log_id")
+
+            severity = str(
+                event.get("severity", "")
+            ).strip().upper()
+
+            fingerprint = event.get(
+                "error_fingerprint"
+            )
+
+            eligible = (
+                severity in ("HIGH", "CRITICAL")
+                or (
+                    severity == "MEDIUM"
+                    and pd.notna(fingerprint)
+                    and bool(str(fingerprint).strip())
+                )
+            )
+
+            if eligible and pd.notna(log_id):
+
+                existing_ids.add(int(log_id))
+
+    batch_ids = set(
+        new_logs["id"].astype(int)
+    )
+
+    matched_events = []
+
+    with closing(
+        sqlite3.connect(DB_PATH, timeout=30)
+    ) as conn:
+
+        conn.row_factory = sqlite3.Row
+
+        table_exists = conn.execute("""
+            SELECT 1
+
+            FROM sqlite_master
+
+            WHERE type = 'table'
+
+              AND name = 'dashboard_sample_errors'
+
+        """).fetchone()
+
+        if not table_exists:
+            return pd.DataFrame()
+
+        matches = conn.execute("""
+            SELECT
+
+                l.id AS log_id,
+
+                l.timestamp,
+
+                l.component,
+
+                s.id AS sample_id,
+
+                s.name AS sample_name
+
+            FROM live_log_entries l
+
+            JOIN dashboard_sample_errors s
+
+                ON l.component = s.component
+
+            WHERE l.id BETWEEN ? AND ?
+
+              AND TRIM(s.sample_log) != ''
+
+              AND datetime(l.timestamp) >=
+                  datetime(s.created_at)
+
+              AND UPPER(TRIM(l.level))
+                  IN (
+                      'WARNING',
+                      'WARN',
+                      'ERROR',
+                      'CRITICAL'
+                  )
+
+              AND instr(
+                  LOWER(l.message),
+                  LOWER(s.sample_log)
+              ) > 0
+
+              AND NOT EXISTS (
+
+                  SELECT 1
+
+                  FROM security_events e
+
+                  WHERE e.log_id = l.id
+
+                    AND (
+
+                        UPPER(TRIM(e.severity))
+                            IN ('HIGH', 'CRITICAL')
+
+                        OR (
+
+                            UPPER(TRIM(e.severity))
+                                = 'MEDIUM'
+
+                            AND COALESCE(
+                                TRIM(e.error_fingerprint),
+                                ''
+                            ) != ''
+                        )
+                    )
+              )
+
+            ORDER BY
+
+                l.id,
+
+                LENGTH(s.sample_log) DESC,
+
+                s.id
+
+        """, (
+            min(batch_ids),
+            max(batch_ids)
+        )).fetchall()
+
+    for match in matches:
+
+        log_id = int(match["log_id"])
+
+        if log_id not in batch_ids:
+            continue
+
+        if log_id in existing_ids:
+            continue
+
+        sample_id = int(match["sample_id"])
+
+        matched_events.append({
+
+            "timestamp": match["timestamp"],
+
+            "component": match["component"],
+
+            "source_ip": "",
+
+            "event_type": "SAMPLE_ERROR_MATCH",
+
+            "severity": "MEDIUM",
+
+            "description": (
+                "Incoming log matched a saved "
+                "error example: "
+                f"{match['sample_name']}. "
+                "The underlying cause requires "
+                "investigation."
+            ),
+
+            "failed_attempts": 0,
+
+            "log_id": log_id,
+
+            "error_fingerprint": (
+                f"sample-error:{sample_id}"
+            )
+
+        })
+
+        existing_ids.add(log_id)
+
+    if matched_events:
+
+        print(
+            f"Sample error matches detected: "
+            f"{len(matched_events)}",
+            flush=True
+        )
+
+    return pd.DataFrame(matched_events)
 
 
 # ==========================================
@@ -147,7 +364,9 @@ def process_new_logs(last_processed_id):
         flush=True
     )
 
-    # Update suspicious IP watchlist.
+    # ======================================
+    # UPDATE SUSPICIOUS IP WATCHLIST
+    # ======================================
 
     new_ip_events = update_ip_watchlist(new_logs)
 
@@ -159,11 +378,15 @@ def process_new_logs(last_processed_id):
             flush=True
         )
 
-    # Detect security events.
+    # ======================================
+    # DETECT SECURITY EVENTS
+    # ======================================
 
     events = detect_security_events(new_logs)
 
-    # Load context for brute-force detection.
+    # ======================================
+    # LOAD BRUTE-FORCE DETECTION CONTEXT
+    # ======================================
 
     if last_processed_id > 0:
 
@@ -216,10 +439,34 @@ def process_new_logs(last_processed_id):
             )
         ]
 
+    # ======================================
+    # COMBINE EXISTING DETECTIONS
+    # ======================================
+
     combined = pd.concat(
         [events, threats],
         ignore_index=True
     )
+
+    # ======================================
+    # DETECT SAVED SAMPLE ERRORS
+    # ======================================
+
+    sample_events = detect_sample_errors(
+        new_logs,
+        combined
+    )
+
+    if not sample_events.empty:
+
+        combined = pd.concat(
+            [combined, sample_events],
+            ignore_index=True
+        )
+
+    # ======================================
+    # STORE DETECTED EVENTS
+    # ======================================
 
     if not combined.empty:
 
@@ -233,9 +480,19 @@ def process_new_logs(last_processed_id):
                 flush=True
             )
 
+    # ======================================
+    # SAVE PROCESSING CHECKPOINT
+    # ======================================
+
     save_last_processed_log_id(latest_id)
 
     return latest_id
+
+
+# ==========================================
+# PROCESS MACHINE LEARNING ALERTS
+# ==========================================
+
 def process_ml_alerts(last_processed_log_id):
 
     with sqlite3.connect(DB_PATH, timeout=30) as conn:
@@ -244,87 +501,138 @@ def process_ml_alerts(last_processed_log_id):
 
         table_exists = conn.execute("""
             SELECT 1
+
             FROM sqlite_master
+
             WHERE type = 'table'
+
               AND name = 'live_anomaly_alerts'
+
         """).fetchone()
 
         if not table_exists:
             return
 
-        # Avoid importing the entire historical ML backlog.
+        # Avoid importing the entire
+        # historical ML backlog.
 
         conn.execute("""
             INSERT OR IGNORE INTO security_processing_state (
+
                 setting_key,
+
                 setting_value
             )
+
             SELECT
+
                 'last_processed_ml_alert_id',
+
                 COALESCE(MAX(id), 0)
+
             FROM live_anomaly_alerts
+
             WHERE datetime(window_end) <
                   datetime('now', '-15 minutes')
         """)
 
         checkpoint = conn.execute("""
             SELECT setting_value
+
             FROM security_processing_state
-            WHERE setting_key = 'last_processed_ml_alert_id'
+
+            WHERE setting_key =
+                'last_processed_ml_alert_id'
+
         """).fetchone()[0]
 
         alerts = conn.execute("""
             SELECT *
+
             FROM live_anomaly_alerts
+
             WHERE id > ?
+
             ORDER BY id
+
             LIMIT 100
+
         """, (checkpoint,)).fetchall()
 
     for alert in alerts:
 
         alert = dict(alert)
 
-        with sqlite3.connect(DB_PATH, timeout=30) as conn:
+        with sqlite3.connect(
+            DB_PATH,
+            timeout=30
+        ) as conn:
 
             latest_log_id = conn.execute("""
                 SELECT MAX(id)
+
                 FROM live_log_entries
+
                 WHERE component = ?
-                  AND datetime(timestamp) >= datetime(?)
-                  AND datetime(timestamp) < datetime(?)
+
+                  AND datetime(timestamp) >=
+                      datetime(?)
+
+                  AND datetime(timestamp) <
+                      datetime(?)
+
             """, (
                 alert["component"],
                 alert["window_start"],
                 alert["window_end"]
             )).fetchone()[0]
 
-            # Allow ordinary error detection to finish first.
+            # Allow ordinary error detection
+            # to complete first.
 
             if (
                 latest_log_id is not None
                 and latest_log_id > last_processed_log_id
             ):
+
                 break
 
             existing_event = conn.execute("""
                 SELECT e.id
+
                 FROM security_events e
+
                 WHERE e.component = ?
-                  AND datetime(e.timestamp) >= datetime(?)
-                  AND datetime(e.timestamp) < datetime(?)
+
+                  AND datetime(e.timestamp) >=
+                      datetime(?)
+
+                  AND datetime(e.timestamp) <
+                      datetime(?)
+
                   AND e.event_type NOT IN (
+
                       'ML_ANOMALY',
+
                       'BACKEND_UNREACHABLE'
                   )
+
                   AND (
-                      UPPER(e.severity) IN ('HIGH', 'CRITICAL')
+
+                      UPPER(e.severity)
+                          IN ('HIGH', 'CRITICAL')
+
                       OR (
+
                           UPPER(e.severity) = 'MEDIUM'
-                          AND e.error_fingerprint IS NOT NULL
+
+                          AND e.error_fingerprint
+                              IS NOT NULL
                       )
                   )
+
                 LIMIT 1
+
             """, (
                 alert["component"],
                 alert["window_start"],
@@ -332,20 +640,28 @@ def process_ml_alerts(last_processed_log_id):
             )).fetchone()
 
         has_explicit_error = (
+
             existing_event is not None
+
             and (
+
                 alert["error_count"] > 0
+
                 or alert["critical_count"] > 0
             )
         )
 
-        if latest_log_id is not None and not has_explicit_error:
+        if (
+            latest_log_id is not None
+            and not has_explicit_error
+        ):
 
             severity = str(
                 alert["priority"]
             ).upper()
 
             if severity not in {"HIGH", "MEDIUM"}:
+
                 severity = "MEDIUM"
 
             description = (
@@ -354,22 +670,32 @@ def process_ml_alerts(last_processed_log_id):
                 f"{alert['interval_minutes']}-minute "
                 f"monitoring window. "
                 f"{alert['summary']} "
-                "An application failure has not been "
-                "confirmed."
+                "An application failure has not "
+                "been confirmed."
             )
 
             event = pd.DataFrame([{
+
                 "timestamp": alert["window_start"],
+
                 "component": alert["component"],
+
                 "source_ip": "",
+
                 "event_type": "ML_ANOMALY",
+
                 "severity": severity,
+
                 "description": description,
+
                 "failed_attempts": 0,
+
                 "log_id": None,
+
                 "error_fingerprint": (
                     f"ml-alert:{alert['id']}"
                 )
+
             }])
 
             inserted = save_security_events(event)
@@ -377,28 +703,37 @@ def process_ml_alerts(last_processed_log_id):
             if inserted:
 
                 print(
-                    f"ML anomaly forwarded for investigation "
-                    f"| {alert['component']} | {severity}",
+                    "ML anomaly forwarded for investigation "
+                    f"| {alert['component']} "
+                    f"| {severity}",
                     flush=True
                 )
 
         elif has_explicit_error:
 
             print(
-                f"ML anomaly overlaps an existing "
-                f"application incident | {alert['component']}",
+                "ML anomaly overlaps an existing "
+                "application incident "
+                f"| {alert['component']}",
                 flush=True
             )
 
         # Advance only after successful processing.
 
-        with sqlite3.connect(DB_PATH, timeout=30) as conn:
+        with sqlite3.connect(
+            DB_PATH,
+            timeout=30
+        ) as conn:
 
             conn.execute("""
                 UPDATE security_processing_state
-                SET setting_value = MAX(setting_value, ?)
+
+                SET setting_value =
+                    MAX(setting_value, ?)
+
                 WHERE setting_key =
                     'last_processed_ml_alert_id'
+
             """, (alert["id"],))
 
 
@@ -447,6 +782,7 @@ def process_incident_groups(grouping_start_id):
 
             print(
                 f"Incident group #{incident_id} updated | "
+                f"{event['severity']} | "
                 f"{event['component']} | "
                 f"{event['event_type']}",
                 flush=True
@@ -483,6 +819,7 @@ def process_grouped_notifications(notify_after):
         ).strip().upper()
 
         if severity not in {"HIGH", "CRITICAL"}:
+
             continue
 
         try:
@@ -494,11 +831,16 @@ def process_grouped_notifications(notify_after):
             alert["failed_attempts"] = 0
 
             alert["description"] = (
+
                 f"{incident['description']}\n"
+
                 f"Incident group: #{incident['id']}\n"
+
                 f"Recorded occurrences: "
                 f"{incident['event_count']}\n"
+
                 f"First seen: {incident['first_seen']}\n"
+
                 f"Last seen: {incident['last_seen']}"
             )
 
@@ -560,6 +902,7 @@ def process_outage_notifications(notify_after):
         ).strip().upper()
 
         if severity not in {"HIGH", "CRITICAL"}:
+
             continue
 
         try:
@@ -583,7 +926,7 @@ def process_outage_notifications(notify_after):
 
                 print(
                     f"Outage notification pending | "
-                    f"{event['id']}",
+                    f"{event['component']}",
                     flush=True
                 )
 
@@ -613,20 +956,30 @@ def process_legacy_notifications(
 
         pending = pd.read_sql_query("""
             SELECT *
+
             FROM security_events
 
             WHERE id <= ?
-              AND UPPER(severity) IN ('HIGH', 'CRITICAL')
+
+              AND UPPER(severity)
+                  IN ('HIGH', 'CRITICAL')
+
               AND slack_sent = 0
+
               AND timestamp >= ?
+
               AND event_type != 'BACKEND_UNREACHABLE'
 
             ORDER BY timestamp ASC, id ASC
 
             LIMIT 10
+
         """, connection, params=(
+
             int(grouping_start_id),
+
             notify_after
+
         ))
 
     for _, event in pending.iterrows():
@@ -644,6 +997,7 @@ def process_legacy_notifications(
                 )
 
             else:
+
                 break
 
         except Exception as error:
@@ -681,7 +1035,11 @@ def start_security_worker(poll_interval=5):
 
     last_processed_id = get_last_processed_log_id()
 
+    print("=" * 60)
+
     print("LogLens security monitoring started.")
+
+    print("=" * 60)
 
     print("Incremental log processing enabled.")
 
@@ -697,6 +1055,10 @@ def start_security_worker(poll_interval=5):
 
     print("Separate backend outage notifications enabled.")
 
+    print("Machine learning alert integration enabled.")
+
+    print("Saved sample error detection enabled.")
+
     print("Notification severity: HIGH and CRITICAL only.")
 
     print(f"Batch size: {BATCH_SIZE}")
@@ -705,33 +1067,64 @@ def start_security_worker(poll_interval=5):
 
     print(f"Grouping start ID: {grouping_start_id}")
 
+    print("=" * 60)
+
     try:
 
         while True:
 
             try:
 
+                # ==================================
+                # CHECK BACKEND HEALTH
+                # ==================================
+
                 check_backend_heartbeats()
+
+                # ==================================
+                # PROCESS INCOMING LOGS
+                # ==================================
 
                 last_processed_id = process_new_logs(
                     last_processed_id
                 )
+
+                # ==================================
+                # PROCESS ML ALERTS
+                # ==================================
+
                 process_ml_alerts(
                     last_processed_id
                 )
 
+                # ==================================
+                # GROUP DETECTED INCIDENTS
+                # ==================================
+
                 process_incident_groups(
                     grouping_start_id
                 )
+
+                # ==================================
+                # PROCESS LEGACY NOTIFICATIONS
+                # ==================================
 
                 process_legacy_notifications(
                     notify_after,
                     grouping_start_id
                 )
 
+                # ==================================
+                # PROCESS OUTAGE NOTIFICATIONS
+                # ==================================
+
                 process_outage_notifications(
                     notify_after
                 )
+
+                # ==================================
+                # PROCESS GROUPED NOTIFICATIONS
+                # ==================================
 
                 process_grouped_notifications(
                     notify_after
@@ -756,5 +1149,10 @@ def start_security_worker(poll_interval=5):
         )
 
 
+# ==========================================
+# ENTRY POINT
+# ==========================================
+
 if __name__ == "__main__":
+
     start_security_worker()
