@@ -243,24 +243,36 @@ class ReportQueue:
 
                 AND next_attempt_at <= ?
 
-                ORDER BY
+               ORDER BY
 
-                    CASE severity
+    CASE
+        WHEN EXISTS (
+            SELECT 1
+            FROM grouped_incidents g
+            WHERE g.id = report_jobs.incident_id
+              AND datetime(g.last_seen) >=
+                  datetime('now', '-1 hour')
+        ) THEN 0
+        ELSE 1
+    END,
 
-                        WHEN 'CRITICAL' THEN 1
+    CASE severity
 
-                        WHEN 'HIGH' THEN 2
+        WHEN 'CRITICAL' THEN 1
+        WHEN 'HIGH' THEN 2
+        WHEN 'MEDIUM' THEN 3
+        WHEN 'LOW' THEN 4
+        ELSE 5
 
-                        WHEN 'MEDIUM' THEN 3
+    END,
 
-                        WHEN 'LOW' THEN 4
+    (
+        SELECT datetime(g.last_seen)
+        FROM grouped_incidents g
+        WHERE g.id = report_jobs.incident_id
+    ) DESC,
 
-                        ELSE 5
-
-                    END,
-
-                    created_at ASC,
-
+    created_at ASC,
                     id ASC
 
                 LIMIT 1

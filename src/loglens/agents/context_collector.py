@@ -340,6 +340,78 @@ class ContextCollector:
                     ]
 
             # ======================================
+            # COLLECT MATCHING SAVED ERROR EXAMPLES
+            # ======================================
+
+            sample_errors = []
+
+            sample_table = connection.execute("""
+                SELECT 1
+                FROM sqlite_master
+                WHERE type = 'table'
+                  AND name = 'dashboard_sample_errors'
+            """).fetchone()
+
+            if sample_table:
+
+                sample_rows = connection.execute("""
+                    SELECT DISTINCT
+                        s.id AS sample_id,
+                        s.name,
+                        s.component,
+                        s.helpful_note
+
+                    FROM grouped_incident_events g
+
+                    JOIN security_events e
+                        ON e.id = g.event_id
+
+                    JOIN live_log_entries l
+                        ON l.id = e.log_id
+
+                    JOIN dashboard_sample_errors s
+                        ON s.component = l.component
+
+                    WHERE g.incident_id = ?
+
+                      AND TRIM(s.sample_log) != ''
+
+                      AND datetime(l.timestamp) >=
+                          datetime(s.created_at)
+
+                      AND UPPER(TRIM(l.level)) IN (
+                          'WARNING',
+                          'WARN',
+                          'ERROR',
+                          'CRITICAL',
+                          'FATAL'
+                      )
+
+                      AND instr(
+                          LOWER(l.message),
+                          LOWER(s.sample_log)
+                      ) > 0
+
+                    ORDER BY s.id
+
+                    LIMIT 3
+
+                """, (int(incident_id),)).fetchall()
+
+                sample_errors = [
+                    {
+                        **dict(row),
+
+                        "source": "USER_PROVIDED_HINT",
+
+                        "root_cause_confirmed": False
+                    }
+
+                    for row in sample_rows
+                ]
+
+
+            # ======================================
             # ADDITIONAL SAME-SERVICE EVIDENCE
             # ======================================
 
@@ -860,6 +932,8 @@ class ContextCollector:
             "cross_service_log_count": len(
                 cross_service_logs
             ),
+
+            "sample_errors": sample_errors,
 
             "associated_events": associated_events,
 
