@@ -1,0 +1,314 @@
+import asyncio
+import json
+import logging
+import os
+import re
+import time
+
+from collections import deque
+from datetime import datetime, timezone
+from uuid import uuid4
+
+import aio_pika
+
+from app.event_stream import event_stream
+from database.repository import save_log
+
+
+logger = logging.getLogger("loglens.rabbitmq")
+
+RABBITMQ_URL = os.getenv(
+    "RABBITMQ_URL",
+    "amqp://guest:guest@127.0.0.1:5672/"
+)
+
+QUEUE_NAME = "loglens.raw_logs"
+
+
+def parse_message(payload, message_id=None):
+
+    raw_log = payload.get("raw_log")
+
+    if not isinstance(raw_log, str) or not raw_log.strip():
+        raise ValueError("Missing or invalid raw_log")
+
+    level_match = re.search(
+        r"^\s*(?:\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}\s+)?"
+        r"\[?(INFO|DEBUG|WARNING|WARN|ERROR|CRITICAL|FATAL)\b",
+        raw_log,
+        re.IGNORECASE
+    )
+
+    timestamp_match = re.match(
+        r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}",
+        raw_log
+    )
+
+    component_match = re.search(
+        r"^\s*(?:\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}\s+)?"
+        r"\[?(?:INFO|DEBUG|WARNING|WARN|ERROR|CRITICAL|FATAL)\]?"
+        r"\s+(?:\[([^\]]+)\]|([\w.-]+))",
+        raw_log,
+        re.IGNORECASE
+    )
+
+    level = payload.get("level") or (
+        level_match.group(1)
+        if level_match else "UNKNOWN"
+    )
+
+    received_at = datetime.now(timezone.utc).isoformat()
+
+    timestamp = payload.get("timestamp") or (
+        timestamp_match.group(0).replace(" ", "T")
+        if timestamp_match else received_at
+    )
+
+    component = None
+
+    if component_match:
+        component = (
+            component_match.group(1)
+            or component_match.group(2)
+        )
+
+    application = (
+        payload.get("application")
+        or payload.get("component")
+        or payload.get("service")
+        or component
+        or "Unknown application"
+    )
+
+    return {
+        "id": message_id or str(uuid4()),
+        "timestamp": timestamp,
+        "receivedAt": received_at,
+        "application": application,
+        "level": str(level).upper(),
+        "message": raw_log,
+        "rawLog": raw_log,
+        "isError": None
+    }
+
+def find_related_logs(log, recent_logs):
+
+    current_time = time.monotonic()
+
+    application = log["application"]
+
+    if application == "Unknown application":
+        return []
+
+    related = []
+
+    for received_time, previous in reversed(recent_logs):
+
+        # Consider logs received within five minutes.
+        if current_time - received_time > 300:
+            break
+
+        if previous["application"] != application:
+            continue
+
+        if previous["id"] == log["id"]:
+            continue
+
+        related.append(previous)
+
+        if len(related) >= 8:
+            break
+
+    return related
+
+
+async def update_status(services, status):
+
+    services["rabbitmq"] = status
+
+    await event_stream.publish(
+        "status.updated",
+        services.copy()
+    )
+
+
+async def consume_logs(services, detector, investigator):
+
+    # Retain recent captured logs for investigation.
+    recent_logs = deque(maxlen=1000)
+
+    while True:
+
+        try:
+
+            connection = await aio_pika.connect(
+                RABBITMQ_URL,
+                timeout=5
+            )
+
+            async with connection:
+
+                channel = await connection.channel()
+
+                await channel.set_qos(
+                    prefetch_count=50
+                )
+
+                queue = await channel.declare_queue(
+                    QUEUE_NAME,
+                    passive=True
+                )
+
+                async with queue.iterator() as messages:
+
+                    await update_status(
+                        services,
+                        "connected"
+                    )
+
+                    logger.info(
+                        "Connected to RabbitMQ queue: %s",
+                        QUEUE_NAME
+                    )
+
+                    async for message in messages:
+
+                        try:
+
+                            payload = json.loads(
+                                message.body.decode("utf-8")
+                            )
+
+                            if not isinstance(payload, dict):
+                                raise ValueError(
+                                    "Expected JSON object"
+                                )
+
+                            log = parse_message(
+                                payload,
+                                message.message_id
+                            )
+
+                        except (
+                            ValueError,
+                            TypeError,
+                            UnicodeDecodeError
+                        ) as error:
+
+                            logger.warning(
+                                "Invalid log message: %s",
+                                error
+                            )
+
+                            await message.reject(
+                                requeue=False
+                            )
+
+                            continue
+
+                        async with message.process(
+                            requeue=True
+                        ):
+
+                            # Local AI classification.
+                            result = detector.classify(log)
+
+                            log["isError"] = result["isError"]
+                            log["severity"] = result["severity"]
+
+                            log["detectionMethod"] = (
+                                result["detectionMethod"]
+                            )
+
+                            # Retrieve actual related logs.
+                            related_logs = find_related_logs(
+                                log,
+                                recent_logs
+                            )
+
+                            # Create an incident if an error
+                            # has been detected.
+                            incident = None
+
+                            if result["isError"]:
+
+                                incident = {
+                                    "id": f"incident-{log['id']}",
+                                    "title": result["title"],
+                                    "severity": result["severity"],
+                                    "log": log,
+                                    "status": "investigating",
+                                    "report": None
+                                }
+
+                            # Permanently save the log,
+                            # incident and user notifications.
+                            await asyncio.to_thread(
+                                save_log,
+                                log,
+                                incident
+                            )
+
+                            # Retain recent logs in memory.
+                            recent_logs.append(
+                                (time.monotonic(), log)
+                            )
+
+                            # Publish the captured log.
+                            await event_stream.publish(
+                                "log.received",
+                                log
+                            )
+
+                            logger.info(
+                                "LOG SAVED | %s | %s",
+                                log["level"],
+                                log["message"]
+                            )
+
+                            # Normal logs need no investigation.
+                            if incident is None:
+                                continue
+
+                            # Notify React before contacting Groq.
+                            await event_stream.publish(
+                                "error.detected",
+                                incident
+                            )
+
+                            logger.warning(
+                                "ERROR DETECTED | %s | %s",
+                                incident["severity"],
+                                incident["title"]
+                            )
+
+                            logger.info(
+                                "Related captured logs: %s",
+                                len(related_logs)
+                            )
+
+                            # Start independent AI investigation.
+                            await investigator.submit(
+                                incident,
+                                related_logs
+                            )
+
+        except asyncio.CancelledError:
+
+            raise
+
+        except Exception as error:
+
+            logger.exception(
+                "RabbitMQ consumer error: %s",
+                error
+            )
+
+        finally:
+
+            await update_status(
+                services,
+                "disconnected"
+            )
+
+        await asyncio.sleep(3)

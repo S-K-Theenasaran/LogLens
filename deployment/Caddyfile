@@ -1,0 +1,22 @@
+{
+	auto_https disable_redirects
+}
+
+https://192.168.1.133:8443 {
+	bind 192.168.1.133
+
+	tls internal
+
+	@ingestion {
+		method POST
+		path /api/logs/ingest /api/logs/batch
+	}
+
+	handle @ingestion {
+		reverse_proxy 127.0.0.1:8001
+	}
+
+	handle {
+		respond "Not Found" 404
+	}
+}
