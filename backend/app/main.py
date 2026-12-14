@@ -3,6 +3,9 @@ import logging
 import time
 
 import jwt
+from app.history_routes import router as history_router
+from app.user_routes import router as user_router
+from app.notification_routes import router as notification_router
 
 from contextlib import asynccontextmanager
 
@@ -174,6 +177,7 @@ app.add_middleware(
 app.include_router(history_router)
 app.include_router(user_router)
 app.include_router(ingestion_router)
+app.include_router(notification_router)
 
 
 # ==========================================

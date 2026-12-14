@@ -14,6 +14,13 @@ import {
   saveUserPreferences,
 } from "../services/authService";
 
+import {
+  getUnreadNotifications,
+  markNotificationAsRead,
+  markNotificationsAsRead as saveNotificationsAsRead,
+} from "../services/notificationService";
+
+
 const SEVERITIES = [
   "critical",
   "high",
@@ -25,7 +32,7 @@ const MAX_LOGS_PER_CATEGORY = 20;
 
 const MAX_INCIDENTS_PER_SEVERITY = 50;
 
-
+const NOTIFICATION_SYNC_INTERVAL = 15000;
 
 
 // ==========================================
@@ -41,6 +48,7 @@ function normalizeSeverity(severity) {
   return SEVERITIES.includes(value)
     ? value
     : "unknown";
+
 }
 
 
@@ -69,6 +77,7 @@ function trimLogs(logs) {
     return true;
 
   });
+
 }
 
 
@@ -111,9 +120,8 @@ function trimIncidents(
     );
 
   });
+
 }
-
-
 
 
 // ==========================================
@@ -138,7 +146,8 @@ const initialState = {
 
   notificationLevels: [],
 
-preferencesLoaded: false,
+  preferencesLoaded: false,
+
 };
 
 
@@ -217,13 +226,14 @@ function reducer(state, event) {
 
     case "error.detected": {
 
+      // Prevent duplicate live incidents.
+      // A restored notification must not block
+      // the original live incident.
+
       if (
         state.incidents.some(
           (incident) =>
             incident.id === event.data.id
-        ) ||
-        state.notificationSeverities.has(
-          event.data.id
         )
       ) {
         return state;
@@ -249,9 +259,6 @@ function reducer(state, event) {
         );
 
 
-      // Store unread notification metadata
-      // independently from incident reports.
-
       const notificationSeverities =
         new Map(
           state.notificationSeverities
@@ -272,7 +279,9 @@ function reducer(state, event) {
 
         ? [
             event.data.id,
-            ...state.popupIds,
+            ...state.popupIds.filter(
+              (id) => id !== event.data.id
+            ),
           ]
 
         : state.popupIds;
@@ -419,28 +428,122 @@ function reducer(state, event) {
 
 
     // ======================================
-    // CLIENT PREFERENCES
+    // AUTHENTICATED USER PREFERENCES
     // ======================================
 
-   case "notification.preferences.loaded": {
+    case "notification.preferences.loaded": {
 
-  const levels = event.data.notificationLevels;
+      const levels =
+        event.data.notificationLevels;
 
-  return {
+      const notificationLevels =
+        SEVERITIES.filter(
+          (level) => levels.includes(level)
+        );
 
-    ...state,
 
-    notificationLevels: SEVERITIES.filter(
-      (level) => levels.includes(level)
-    ),
+      // Remove pop-ups belonging to severities
+      // that are no longer enabled.
 
-    preferencesLoaded: true,
+      const popupIds = state.popupIds.filter(
+        (id) => {
 
-  };
+          const incident = state.incidents.find(
+            (item) => item.id === id
+          );
 
-}
-     // ======================================
-    // DISMISS POP-UP
+          return (
+            incident &&
+            notificationLevels.includes(
+              normalizeSeverity(
+                incident.severity
+              )
+            )
+          );
+
+        }
+      );
+
+
+      return {
+
+        ...state,
+
+        notificationLevels,
+
+        preferencesLoaded: true,
+
+        popupIds,
+
+        incidents: trimIncidents(
+          state.incidents,
+          popupIds,
+          state.pinnedIncidentId
+        ),
+
+      };
+
+    }
+
+
+    // ======================================
+    // RESTORE PERSISTENT NOTIFICATIONS
+    // ======================================
+
+    case "notifications.restored": {
+
+      const notificationSeverities =
+        new Map();
+
+
+      // Restore unread notifications
+      // from the database.
+
+      for (const item of event.data.items) {
+
+        notificationSeverities.set(
+          item.incidentId,
+          normalizeSeverity(item.severity)
+        );
+
+      }
+
+
+      // Preserve live notifications received
+      // while the database request was running.
+
+      for (const id of event.data.liveIds) {
+
+        if (
+          state.notificationSeverities.has(id)
+        ) {
+
+          notificationSeverities.set(
+            id,
+            state.notificationSeverities.get(id)
+          );
+
+        }
+
+      }
+
+
+      // Historical notifications must not
+      // generate new global pop-ups.
+
+      return {
+
+        ...state,
+
+        notificationSeverities,
+
+      };
+
+    }
+
+
+    // ======================================
+    // DISMISS GLOBAL POP-UP
     // ======================================
 
     case "notification.dismissed": {
@@ -469,7 +572,7 @@ function reducer(state, event) {
 
 
     // ======================================
-    // MARK NOTIFICATIONS AS READ
+    // MARK ONE NOTIFICATION AS READ
     // ======================================
 
     case "notification.read": {
@@ -495,6 +598,10 @@ function reducer(state, event) {
     }
 
 
+    // ======================================
+    // MARK MULTIPLE NOTIFICATIONS AS READ
+    // ======================================
+
     case "notification.readMultiple": {
 
       const notificationSeverities =
@@ -519,6 +626,10 @@ function reducer(state, event) {
 
     }
 
+
+    // ======================================
+    // MARK ALL NOTIFICATIONS AS READ
+    // ======================================
 
     case "notification.readAll":
 
@@ -553,6 +664,11 @@ export default function useLiveLogs(
     initialState
   );
 
+
+  // ========================================
+  // PREFERENCE STATE
+  // ========================================
+
   const [preferencesError, setPreferencesError] =
     useState("");
 
@@ -565,6 +681,27 @@ export default function useLiveLogs(
 
 
   // ========================================
+  // NOTIFICATION SYNCHRONIZATION STATE
+  // ========================================
+
+  const [
+    notificationSyncError,
+    setNotificationSyncError
+  ] = useState("");
+
+  const [
+    notificationReadError,
+    setNotificationReadError
+  ] = useState("");
+
+  const unreadSyncRef = useRef(null);
+
+  const unreadRefreshRef = useRef(null);
+
+  const pendingReadsRef = useRef(0);
+
+
+  // ========================================
   // LOAD AUTHENTICATED USER PREFERENCES
   // ========================================
 
@@ -572,15 +709,31 @@ export default function useLiveLogs(
 
     let cancelled = false;
 
+
     async function loadUserPreferences() {
 
       setPreferencesError("");
 
       try {
 
-        const result = await getUserPreferences();
+        const result =
+          await getUserPreferences();
 
         if (cancelled) return;
+
+
+        if (
+          !Array.isArray(
+            result.notificationLevels
+          )
+        ) {
+
+          throw new Error(
+            "Invalid notification preferences response."
+          );
+
+        }
+
 
         receiveEvent({
 
@@ -605,28 +758,168 @@ export default function useLiveLogs(
 
     }
 
+
     loadUserPreferences();
 
+
     return () => {
+
       cancelled = true;
+
     };
 
   }, [retryKey]);
 
 
   // ========================================
-  // AUTHENTICATED REAL-TIME SSE CONNECTION
+  // REAL-TIME AND PERSISTENT NOTIFICATIONS
   // ========================================
 
   useEffect(() => {
 
     if (!state.preferencesLoaded) return;
 
+    let cancelled = false;
+
+
+    // ======================================
+    // RETRIEVE UNREAD NOTIFICATIONS
+    // ======================================
+
+    async function refreshUnread() {
+
+      if (
+        cancelled ||
+        unreadSyncRef.current ||
+        pendingReadsRef.current > 0
+      ) {
+
+        return;
+
+      }
+
+
+      const controller = new AbortController();
+
+
+      const sync = {
+
+        controller,
+
+        liveIds: new Set(),
+
+      };
+
+
+      unreadSyncRef.current = sync;
+
+
+      try {
+
+        const result =
+          await getUnreadNotifications(
+            controller.signal
+          );
+
+
+        if (
+          cancelled ||
+          controller.signal.aborted
+        ) {
+
+          return;
+
+        }
+
+
+        if (!Array.isArray(result.items)) {
+
+          throw new Error(
+            "Invalid unread notifications response."
+          );
+
+        }
+
+
+        receiveEvent({
+
+          type: "notifications.restored",
+
+          data: {
+
+            items: result.items,
+
+            liveIds: [...sync.liveIds],
+
+          },
+
+        });
+
+
+        setNotificationSyncError("");
+
+      } catch (error) {
+
+        if (
+          !cancelled &&
+          !controller.signal.aborted
+        ) {
+
+          setNotificationSyncError(
+            error.message
+          );
+
+        }
+
+      } finally {
+
+        if (unreadSyncRef.current === sync) {
+
+          unreadSyncRef.current = null;
+
+        }
+
+      }
+
+    }
+
+
+    unreadRefreshRef.current =
+      refreshUnread;
+
+
+    // ======================================
+    // AUTHENTICATED SSE CONNECTION
+    // ======================================
+
     const disconnect = connectEventStream(
 
-      receiveEvent,
+      (event) => {
+
+        if (cancelled) return;
+
+
+        if (event.type === "error.detected") {
+
+          unreadSyncRef.current?.liveIds.add(
+            event.data.id
+          );
+
+        }
+
+
+        // Deliver incoming events immediately.
+        // Never wait for database synchronization.
+
+        receiveEvent(event);
+
+      },
+
 
       (status) => {
+
+        if (cancelled) return;
+
 
         receiveEvent({
 
@@ -636,11 +929,61 @@ export default function useLiveLogs(
 
         });
 
+
+        // Reconcile unread notifications
+        // after connecting or reconnecting.
+
+        if (status === "connected") {
+
+          unreadSyncRef.current?.controller.abort();
+
+          unreadSyncRef.current = null;
+
+          refreshUnread();
+
+        }
+
       }
 
     );
 
-    return disconnect;
+
+    // Restore unread notifications after login.
+
+    refreshUnread();
+
+
+    // Reconcile database notification state
+    // across devices periodically.
+
+    const interval = setInterval(
+
+      refreshUnread,
+
+      NOTIFICATION_SYNC_INTERVAL
+
+    );
+
+
+    // ======================================
+    // CONNECTION CLEANUP
+    // ======================================
+
+    return () => {
+
+      cancelled = true;
+
+      disconnect();
+
+      clearInterval(interval);
+
+      unreadSyncRef.current?.controller.abort();
+
+      unreadSyncRef.current = null;
+
+      unreadRefreshRef.current = null;
+
+    };
 
   }, [state.preferencesLoaded]);
 
@@ -656,7 +999,9 @@ export default function useLiveLogs(
       type: "incident.pin",
 
       data: {
+
         incident: selectedIncident,
+
       },
 
     });
@@ -675,27 +1020,38 @@ export default function useLiveLogs(
 
     severity = normalizeSeverity(severity);
 
+
     if (
       !SEVERITIES.includes(severity) ||
       !state.preferencesLoaded ||
       savingRef.current
     ) {
+
       return false;
+
     }
+
 
     const levels = new Set(
       state.notificationLevels
     );
 
+
     if (enabled) {
+
       levels.add(severity);
+
     } else {
+
       levels.delete(severity);
+
     }
+
 
     const selected = SEVERITIES.filter(
       (level) => levels.has(level)
     );
+
 
     savingRef.current = true;
 
@@ -703,22 +1059,44 @@ export default function useLiveLogs(
 
     setPreferencesError("");
 
+
     try {
 
-      const result = await saveUserPreferences(
-        selected
-      );
+      const result =
+        await saveUserPreferences(
+          selected
+        );
+
+
+      if (
+        !Array.isArray(
+          result.notificationLevels
+        )
+      ) {
+
+        throw new Error(
+          "Invalid notification preferences response."
+        );
+
+      }
+
 
       receiveEvent({
 
         type: "notification.preferences.loaded",
 
         data: {
+
           notificationLevels:
             result.notificationLevels,
+
         },
 
       });
+
+
+      unreadRefreshRef.current?.();
+
 
       return true;
 
@@ -757,42 +1135,155 @@ export default function useLiveLogs(
 
 
   // ========================================
-  // MARK NOTIFICATIONS AS READ
+  // PERSISTENT NOTIFICATION READ STATUS
+  // ========================================
+
+  async function persistRead(
+    operation,
+    event
+  ) {
+
+    pendingReadsRef.current += 1;
+
+
+    // Cancel outdated unread requests so
+    // they cannot restore notifications
+    // that have just been marked as read.
+
+    unreadSyncRef.current?.controller.abort();
+
+    unreadSyncRef.current = null;
+
+
+    setNotificationReadError("");
+
+
+    try {
+
+      await operation();
+
+
+      // Only update the frontend after
+      // the backend confirms the operation.
+
+      receiveEvent(event);
+
+
+      return true;
+
+    } catch (error) {
+
+      setNotificationReadError(
+        error.message
+      );
+
+      return false;
+
+    } finally {
+
+      pendingReadsRef.current -= 1;
+
+
+      // Refresh after all pending read
+      // operations have completed.
+
+      if (pendingReadsRef.current === 0) {
+
+        unreadRefreshRef.current?.();
+
+      }
+
+    }
+
+  }
+
+
+  // ========================================
+  // MARK SINGLE NOTIFICATION AS READ
   // ========================================
 
   function markAsRead(id) {
 
-    receiveEvent({
+    return persistRead(
 
-      type: "notification.read",
+      () => markNotificationAsRead(id),
 
-      data: { id },
+      {
 
-    });
+        type: "notification.read",
+
+        data: { id },
+
+      }
+
+    );
 
   }
 
+
+  // ========================================
+  // MARK MULTIPLE NOTIFICATIONS AS READ
+  // ========================================
 
   function markNotificationsAsRead(ids) {
 
-    receiveEvent({
+    const uniqueIds = [...new Set(ids)];
 
-      type: "notification.readMultiple",
 
-      data: { ids },
+    if (uniqueIds.length === 0) {
 
-    });
+      return Promise.resolve(true);
+
+    }
+
+
+    return persistRead(
+
+      () => saveNotificationsAsRead(
+        uniqueIds
+      ),
+
+      {
+
+        type: "notification.readMultiple",
+
+        data: {
+
+          ids: uniqueIds,
+
+        },
+
+      }
+
+    );
 
   }
 
 
+  // ========================================
+  // MARK ALL CURRENT NOTIFICATIONS AS READ
+  // ========================================
+
   function markAllAsRead() {
 
-    receiveEvent({
+    return markNotificationsAsRead(
 
-      type: "notification.readAll",
+      [...state.notificationSeverities.keys()]
 
-    });
+    );
+
+  }
+
+
+  // ========================================
+  // RETRY NOTIFICATION SYNCHRONIZATION
+  // ========================================
+
+  function retryNotifications() {
+
+    setNotificationReadError("");
+
+    unreadRefreshRef.current?.();
 
   }
 
@@ -805,17 +1296,39 @@ export default function useLiveLogs(
 
     ...state,
 
+
+    // Unread notification identifiers.
+
     notifications: Array.from(
       state.notificationSeverities.keys()
     ),
+
+
+    // Preference request state.
 
     preferencesError,
 
     preferencesSaving,
 
     retryPreferences: () => {
-      setRetryKey((previous) => previous + 1);
+
+      setRetryKey(
+        (previous) => previous + 1
+      );
+
     },
+
+
+    // Notification request state.
+
+    notificationError:
+      notificationReadError ||
+      notificationSyncError,
+
+    retryNotifications,
+
+
+    // Existing monitoring controls.
 
     receiveEvent,
 

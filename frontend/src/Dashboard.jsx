@@ -88,7 +88,7 @@ function Pagination({ history }) {
     <div className="pagination-toolbar">
 
       <span>
-        Showing {start}â€“{end} of {history.total}
+       Showing {start}–{end} of {history.total}
       </span>
 
       <div className="pagination-buttons">
@@ -233,6 +233,9 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
    preferencesError,
    retryPreferences,
 
+   notificationError,
+   retryNotifications,
+
     dismissNotification,
     markAsRead,
     markNotificationsAsRead,
@@ -353,11 +356,7 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
   }
 
 
-  // ========================================
-  // UPDATE SEVERITY PREFERENCES
-  // ========================================
-
-  async function updateSeverityPreference(
+ async function updateSeverityPreference(
   severity,
   enabled
 ) {
@@ -371,43 +370,35 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
 
   if (!enabled) {
 
-      // Dismiss pop-ups for disabled severities.
+    // Dismiss pop-ups for disabled severities.
 
-      allPopupIds.forEach((id) => {
+    allPopupIds.forEach((id) => {
 
-        const incident =
-          liveIncidentMap.get(id);
-
-        if (
-          incident &&
-          normalizeSeverity(
-            incident.severity
-          ) === normalizeSeverity(severity)
-        ) {
-          dismissNotification(id);
-        }
-
-      });
-
-
-      // Close a disabled selected incident.
+      const incident = liveIncidentMap.get(id);
 
       if (
-        selectedIncident &&
-        normalizeSeverity(
-          selectedIncident.severity
-        ) === normalizeSeverity(severity)
+        incident &&
+        normalizeSeverity(incident.severity) ===
+          normalizeSeverity(severity)
       ) {
-        setSelectedIncident(null);
+        dismissNotification(id);
       }
 
+    });
+
+    // Close a disabled selected incident.
+
+    if (
+      selectedIncident &&
+      normalizeSeverity(selectedIncident.severity) ===
+        normalizeSeverity(severity)
+    ) {
+      setSelectedIncident(null);
     }
 
-    setNotificationLevel(
-      severity,
-      enabled
-    );
   }
+
+}
 
 
   // ========================================
@@ -839,6 +830,27 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
 
 
             {/* Notification management */}
+            {notificationError && (
+
+  <div
+    className="dashboard-card"
+    role="alert"
+  >
+
+    <h3>Notification synchronization failed</h3>
+
+    <p>{notificationError}</p>
+
+    <button
+      type="button"
+      onClick={retryNotifications}
+    >
+      Retry synchronization
+    </button>
+
+  </div>
+
+)}
 
             {activePage === "Alerts" && (
 
