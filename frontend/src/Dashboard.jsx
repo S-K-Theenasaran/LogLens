@@ -225,8 +225,13 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
     connectionStatus,
     services,
 
-    notificationLevels,
-    setNotificationLevel,
+   notificationLevels,
+   setNotificationLevel,
+
+   preferencesLoaded,
+   preferencesSaving,
+   preferencesError,
+   retryPreferences,
 
     dismissNotification,
     markAsRead,
@@ -352,12 +357,19 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
   // UPDATE SEVERITY PREFERENCES
   // ========================================
 
-  function updateSeverityPreference(
+  async function updateSeverityPreference(
+  severity,
+  enabled
+) {
+
+  const saved = await setNotificationLevel(
     severity,
     enabled
-  ) {
+  );
 
-    if (!enabled) {
+  if (!saved) return;
+
+  if (!enabled) {
 
       // Dismiss pop-ups for disabled severities.
 
@@ -815,18 +827,14 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
 
             {activePage === "Alerts" && (
 
-              <NotificationPreferences
-
-                selectedLevels={
-                  notificationLevels
-                }
-
-                onChange={
-                  updateSeverityPreference
-                }
-
-              />
-
+             <NotificationPreferences
+              selectedLevels={notificationLevels}
+              onChange={updateSeverityPreference}
+              loaded={preferencesLoaded}
+              saving={preferencesSaving}
+              error={preferencesError}
+              onRetry={retryPreferences}
+              />      
             )}
 
 

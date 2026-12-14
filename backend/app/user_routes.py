@@ -4,6 +4,11 @@ from datetime import datetime, timedelta, timezone
 
 import jwt
 
+from typing import Literal
+
+from sqlalchemy.dialects.sqlite import insert
+
+from database.models import UserPreference
 from dotenv import load_dotenv
 from pwdlib import PasswordHash
 
@@ -404,3 +409,134 @@ def logout_user(response: Response):
     return {
         "message": "Logged out successfully."
     }
+# ==========================================
+# USER NOTIFICATION PREFERENCES
+# ==========================================
+
+SEVERITY_LEVELS = [
+    "critical",
+    "high",
+    "medium",
+    "low"
+]
+
+
+class PreferenceRequest(BaseModel):
+
+    notificationLevels: list[
+        Literal["critical", "high", "medium", "low"]
+    ] = Field(max_length=4)
+
+
+def serialize_preferences(preference):
+
+    if preference is None:
+
+        return {
+            "notificationLevels": SEVERITY_LEVELS.copy(),
+            "updatedAt": None
+        }
+
+    enabled_levels = [
+
+        level
+
+        for level in SEVERITY_LEVELS
+
+        if getattr(preference, f"{level}_enabled")
+
+    ]
+
+    return {
+
+        "notificationLevels": enabled_levels,
+
+        "updatedAt": preference.updated_at
+
+    }
+
+
+# ==========================================
+# RETRIEVE CURRENT USER PREFERENCES
+# ==========================================
+
+@router.get("/preferences")
+def get_user_preferences(
+
+    user: User = Depends(get_current_user),
+
+    db: Session = Depends(get_db)
+
+):
+
+    preference = db.get(
+        UserPreference,
+        user.id
+    )
+
+    return serialize_preferences(preference)
+
+
+# ==========================================
+# SAVE CURRENT USER PREFERENCES
+# ==========================================
+
+@router.post("/preferences")
+def save_user_preferences(
+
+    request: PreferenceRequest,
+
+    user: User = Depends(get_current_user),
+
+    db: Session = Depends(get_db)
+
+):
+
+    selected = set(
+        request.notificationLevels
+    )
+
+    values = {
+
+        "critical_enabled": "critical" in selected,
+
+        "high_enabled": "high" in selected,
+
+        "medium_enabled": "medium" in selected,
+
+        "low_enabled": "low" in selected,
+
+        "updated_at": datetime.now(
+            timezone.utc
+        ).isoformat()
+
+    }
+
+    statement = insert(
+        UserPreference
+    ).values(
+
+        user_id=user.id,
+
+        **values
+
+    )
+
+    statement = statement.on_conflict_do_update(
+
+        index_elements=["user_id"],
+
+        set_=values
+
+    )
+
+    db.execute(statement)
+
+    db.commit()
+
+    preference = db.get(
+        UserPreference,
+        user.id
+    )
+
+    return serialize_preferences(preference)

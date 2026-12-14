@@ -220,3 +220,48 @@ class Notification(Base):
             name="uq_user_incident_notification"
         ),
     )
+    # ==================================================
+# USER NOTIFICATION PREFERENCES
+# ==================================================
+
+class UserPreference(Base):
+
+    __tablename__ = "user_preferences"
+
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id"),
+        primary_key=True
+    )
+
+    critical_enabled = Column(
+        Boolean,
+        default=True,
+        nullable=False
+    )
+
+    high_enabled = Column(
+        Boolean,
+        default=True,
+        nullable=False
+    )
+
+    medium_enabled = Column(
+        Boolean,
+        default=True,
+        nullable=False
+    )
+
+    low_enabled = Column(
+        Boolean,
+        default=True,
+        nullable=False
+    )
+
+    updated_at = Column(
+        String(40),
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False
+    )
+    

@@ -1,9 +1,18 @@
-import { useReducer, useEffect } from "react";
+import {
+  useReducer,
+  useEffect,
+  useState,
+  useRef,
+} from "react";
 
 import {
   connectEventStream,
 } from "../services/eventStream";
 
+import {
+  getUserPreferences,
+  saveUserPreferences,
+} from "../services/authService";
 
 const SEVERITIES = [
   "critical",
@@ -16,8 +25,7 @@ const MAX_LOGS_PER_CATEGORY = 20;
 
 const MAX_INCIDENTS_PER_SEVERITY = 50;
 
-const PREFERENCES_KEY =
-  "loglens.notification.preferences";
+
 
 
 // ==========================================
@@ -106,38 +114,6 @@ function trimIncidents(
 }
 
 
-// ==========================================
-// LOAD CLIENT PREFERENCES
-// ==========================================
-
-function loadPreferences() {
-
-  try {
-
-    const saved = localStorage.getItem(
-      PREFERENCES_KEY
-    );
-
-    if (saved !== null) {
-
-      const parsed = JSON.parse(saved);
-
-      if (Array.isArray(parsed)) {
-
-        return SEVERITIES.filter(
-          (level) => parsed.includes(level)
-        );
-
-      }
-
-    }
-
-  } catch {
-    // Use defaults if loading fails.
-  }
-
-  return [...SEVERITIES];
-}
 
 
 // ==========================================
@@ -160,22 +136,10 @@ const initialState = {
 
   services: {},
 
-  notificationLevels: SEVERITIES,
+  notificationLevels: [],
 
+preferencesLoaded: false,
 };
-
-
-function initializeState(state) {
-
-  return {
-
-    ...state,
-
-    notificationLevels: loadPreferences(),
-
-  };
-
-}
 
 
 // ==========================================
@@ -458,46 +422,24 @@ function reducer(state, event) {
     // CLIENT PREFERENCES
     // ======================================
 
-    case "notification.preferences.changed": {
+   case "notification.preferences.loaded": {
 
-      const {
-        severity,
-        enabled,
-      } = event.data;
+  const levels = event.data.notificationLevels;
 
+  return {
 
-      if (!SEVERITIES.includes(severity)) {
-        return state;
-      }
+    ...state,
 
+    notificationLevels: SEVERITIES.filter(
+      (level) => levels.includes(level)
+    ),
 
-      const levels = new Set(
-        state.notificationLevels
-      );
+    preferencesLoaded: true,
 
+  };
 
-      if (enabled) {
-        levels.add(severity);
-      } else {
-        levels.delete(severity);
-      }
-
-
-      return {
-
-        ...state,
-
-        notificationLevels:
-          SEVERITIES.filter(
-            (level) => levels.has(level)
-          ),
-
-      };
-
-    }
-
-
-    // ======================================
+}
+     // ======================================
     // DISMISS POP-UP
     // ======================================
 
@@ -608,14 +550,77 @@ export default function useLiveLogs(
 
   const [state, receiveEvent] = useReducer(
     reducer,
-    initialState,
-    initializeState
+    initialState
   );
 
+  const [preferencesError, setPreferencesError] =
+    useState("");
 
-  // Maintain the real-time SSE connection.
+  const [preferencesSaving, setPreferencesSaving] =
+    useState(false);
+
+  const [retryKey, setRetryKey] = useState(0);
+
+  const savingRef = useRef(false);
+
+
+  // ========================================
+  // LOAD AUTHENTICATED USER PREFERENCES
+  // ========================================
 
   useEffect(() => {
+
+    let cancelled = false;
+
+    async function loadUserPreferences() {
+
+      setPreferencesError("");
+
+      try {
+
+        const result = await getUserPreferences();
+
+        if (cancelled) return;
+
+        receiveEvent({
+
+          type: "notification.preferences.loaded",
+
+          data: {
+            notificationLevels:
+              result.notificationLevels,
+          },
+
+        });
+
+      } catch (error) {
+
+        if (!cancelled) {
+
+          setPreferencesError(error.message);
+
+        }
+
+      }
+
+    }
+
+    loadUserPreferences();
+
+    return () => {
+      cancelled = true;
+    };
+
+  }, [retryKey]);
+
+
+  // ========================================
+  // AUTHENTICATED REAL-TIME SSE CONNECTION
+  // ========================================
+
+  useEffect(() => {
+
+    if (!state.preferencesLoaded) return;
 
     const disconnect = connectEventStream(
 
@@ -637,10 +642,12 @@ export default function useLiveLogs(
 
     return disconnect;
 
-  }, []);
+  }, [state.preferencesLoaded]);
 
 
-  // Protect the currently opened investigation.
+  // ========================================
+  // PROTECT OPEN INVESTIGATION
+  // ========================================
 
   useEffect(() => {
 
@@ -657,50 +664,84 @@ export default function useLiveLogs(
   }, [selectedIncident]);
 
 
-  // Save client notification preferences.
+  // ========================================
+  // SAVE AUTHENTICATED USER PREFERENCES
+  // ========================================
 
-  useEffect(() => {
-
-    try {
-
-      localStorage.setItem(
-
-        PREFERENCES_KEY,
-
-        JSON.stringify(
-          state.notificationLevels
-        )
-
-      );
-
-    } catch {
-      // Keep preferences for this session.
-    }
-
-  }, [state.notificationLevels]);
-
-
-  function setNotificationLevel(
+  async function setNotificationLevel(
     severity,
     enabled
   ) {
 
-    receiveEvent({
+    severity = normalizeSeverity(severity);
 
-      type: "notification.preferences.changed",
+    if (
+      !SEVERITIES.includes(severity) ||
+      !state.preferencesLoaded ||
+      savingRef.current
+    ) {
+      return false;
+    }
 
-      data: {
+    const levels = new Set(
+      state.notificationLevels
+    );
 
-        severity: severity.toLowerCase(),
+    if (enabled) {
+      levels.add(severity);
+    } else {
+      levels.delete(severity);
+    }
 
-        enabled,
+    const selected = SEVERITIES.filter(
+      (level) => levels.has(level)
+    );
 
-      },
+    savingRef.current = true;
 
-    });
+    setPreferencesSaving(true);
+
+    setPreferencesError("");
+
+    try {
+
+      const result = await saveUserPreferences(
+        selected
+      );
+
+      receiveEvent({
+
+        type: "notification.preferences.loaded",
+
+        data: {
+          notificationLevels:
+            result.notificationLevels,
+        },
+
+      });
+
+      return true;
+
+    } catch (error) {
+
+      setPreferencesError(error.message);
+
+      return false;
+
+    } finally {
+
+      savingRef.current = false;
+
+      setPreferencesSaving(false);
+
+    }
 
   }
 
+
+  // ========================================
+  // DISMISS GLOBAL POP-UP
+  // ========================================
 
   function dismissNotification(id) {
 
@@ -714,6 +755,10 @@ export default function useLiveLogs(
 
   }
 
+
+  // ========================================
+  // MARK NOTIFICATIONS AS READ
+  // ========================================
 
   function markAsRead(id) {
 
@@ -752,6 +797,10 @@ export default function useLiveLogs(
   }
 
 
+  // ========================================
+  // RETURN LIVE MONITORING STATE
+  // ========================================
+
   return {
 
     ...state,
@@ -759,6 +808,14 @@ export default function useLiveLogs(
     notifications: Array.from(
       state.notificationSeverities.keys()
     ),
+
+    preferencesError,
+
+    preferencesSaving,
+
+    retryPreferences: () => {
+      setRetryKey((previous) => previous + 1);
+    },
 
     receiveEvent,
 

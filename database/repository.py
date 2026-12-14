@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import select, or_, update
 
 from database.connection import SessionLocal
 
@@ -7,7 +7,8 @@ from database.models import (
     Log,
     Incident,
     Investigation,
-    Notification
+    Notification,
+    UserPreference
 )
 
 
@@ -61,11 +62,47 @@ def save_log(log, incident=None):
 
         db.flush()
 
-        # Create notifications for all active users.
+        # Create notifications according to
+        # each user's saved severity preferences.
+
+        severity = str(
+            incident["severity"]
+        ).strip().lower()
+
+        severity_columns = {
+            "critical": UserPreference.critical_enabled,
+            "high": UserPreference.high_enabled,
+            "medium": UserPreference.medium_enabled,
+            "low": UserPreference.low_enabled
+        }
+
+        preference_column = severity_columns.get(
+            severity
+        )
+
+        if preference_column is None:
+            return
+
         user_ids = db.scalars(
-            select(User.id).where(
-                User.is_active.is_(True)
+
+            select(User.id)
+
+            .outerjoin(
+                UserPreference,
+                UserPreference.user_id == User.id
             )
+
+            .where(
+
+                User.is_active.is_(True),
+
+                or_(
+                    UserPreference.user_id.is_(None),
+                    preference_column.is_(True)
+                )
+
+            )
+
         ).all()
 
         for user_id in user_ids:
@@ -143,9 +180,8 @@ def mark_investigation_failed(incident_id):
 
                 incident.status = "failed"
 
-def recover_interrupted_investigations():
 
-    from sqlalchemy import update
+def recover_interrupted_investigations():
 
     with SessionLocal.begin() as db:
 

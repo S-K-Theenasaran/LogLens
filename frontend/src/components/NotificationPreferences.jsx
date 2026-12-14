@@ -8,6 +8,8 @@ import {
   Plus,
   X,
   ShieldCheck,
+  LoaderCircle,
+  AlertCircle,
 } from "lucide-react";
 
 
@@ -40,14 +42,20 @@ const levels = [
 
 
 export default function NotificationPreferences({
-  selectedLevels,
+  selectedLevels = [],
   onChange,
+  loaded = false,
+  saving = false,
+  error = "",
+  onRetry,
 }) {
 
   const [expanded, setExpanded] =
     useState(false);
 
   const panelId = useId();
+
+  const disabled = !loaded || saving;
 
 
   return (
@@ -73,6 +81,8 @@ export default function NotificationPreferences({
 
           <span>Preferences</span>
 
+          {saving && <LoaderCircle size={15} />}
+
           {expanded
             ? <ChevronUp size={15} />
             : <ChevronDown size={15} />
@@ -91,6 +101,7 @@ export default function NotificationPreferences({
           id={panelId}
           className="preferences-panel"
           aria-label="Notification preferences"
+          aria-busy={!loaded && !error || saving}
         >
 
           <div className="preferences-panel-header">
@@ -118,6 +129,44 @@ export default function NotificationPreferences({
           </div>
 
 
+          {/* Loading state */}
+
+          {!loaded && !error && (
+
+            <p role="status">
+              Loading your saved preferences...
+            </p>
+
+          )}
+
+
+          {/* Request failure */}
+
+          {error && (
+
+            <div role="alert">
+
+              <p style={{ color: "#dc2626" }}>
+
+                <AlertCircle size={15} />
+
+                {" "}{error}
+
+              </p>
+
+              <button
+                type="button"
+                onClick={onRetry}
+                disabled={saving}
+              >
+                Reload preferences
+              </button>
+
+            </div>
+
+          )}
+
+
           {/* Severity selection chips */}
 
           <div className="severity-options">
@@ -134,6 +183,9 @@ export default function NotificationPreferences({
                 <button
                   type="button"
                   key={level.value}
+
+                  disabled={disabled}
+
                   aria-pressed={isSelected}
 
                   className={`severity-option ${
@@ -148,6 +200,12 @@ export default function NotificationPreferences({
 
                     "--severity-background":
                       level.background,
+
+                    opacity: disabled ? 0.6 : 1,
+
+                    cursor: disabled
+                      ? "not-allowed"
+                      : "pointer",
                   }}
 
                   onClick={() =>
@@ -190,19 +248,42 @@ export default function NotificationPreferences({
 
             <span className="preferences-count">
 
-              {selectedLevels.length} of 4 enabled
+              {loaded
+                ? `${selectedLevels.length} of 4 enabled`
+                : "Not loaded"}
 
             </span>
 
           </div>
 
-          <p className="preferences-help">
 
-            Changes apply immediately.
-            High and Critical notifications
-            also generate pop-ups when enabled.
+          {/* Saving status */}
 
-          </p>
+          {saving && (
+
+            <p
+              className="preferences-help"
+              role="status"
+            >
+
+              Saving your preferences...
+
+            </p>
+
+          )}
+
+
+          {loaded && !saving && !error && (
+
+            <p className="preferences-help">
+
+              Preferences are saved to your account.
+              High and Critical notifications
+              also generate pop-ups when enabled.
+
+            </p>
+
+          )}
 
         </section>
 

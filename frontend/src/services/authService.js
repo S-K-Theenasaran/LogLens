@@ -85,3 +85,17 @@ export function logout() {
         method: "POST"
     });
 }
+export async function getUserPreferences() {
+  return request("/preferences", {
+    method: "GET",
+  });
+}
+
+export async function saveUserPreferences(notificationLevels) {
+  return request("/preferences", {
+    method: "POST",
+    body: JSON.stringify({
+      notificationLevels,
+    }),
+  });
+}
