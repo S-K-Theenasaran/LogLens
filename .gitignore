@@ -38,3 +38,7 @@ build/
 # Operating system files
 .DS_Store
 Thumbs.db
+.env.staging
+
+/frontend/build-error.txt
+/https_test.json

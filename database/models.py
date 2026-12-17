@@ -265,3 +265,339 @@ class UserPreference(Base):
         nullable=False
     )
     
+
+
+# ==========================================
+# PERSONALIZED SLACK PREFERENCES
+# ==========================================
+
+from sqlalchemy import CheckConstraint, true, false
+
+
+class SlackPreference(Base):
+
+    __tablename__ = "slack_preferences"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "slack_team_id",
+            "slack_user_id",
+            name="uq_slack_workspace_user",
+        ),
+        CheckConstraint(
+            '''
+            (
+                slack_team_id IS NULL
+                AND slack_user_id IS NULL
+            )
+            OR
+            (
+                slack_team_id IS NOT NULL
+                AND slack_user_id IS NOT NULL
+            )
+            ''',
+            name="ck_slack_account_link",
+        ),
+        CheckConstraint(
+            '''
+            NOT slack_enabled
+            OR
+            (
+                slack_team_id IS NOT NULL
+                AND slack_user_id IS NOT NULL
+            )
+            ''',
+            name="ck_slack_enabled_requires_link",
+        ),
+    )
+
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+
+    slack_user_id = Column(
+        String(100),
+        nullable=True,
+    )
+
+    slack_team_id = Column(
+        String(100),
+        nullable=True,
+    )
+
+    slack_enabled = Column(
+        Boolean,
+        default=False,
+        server_default=false(),
+        nullable=False,
+    )
+
+    critical_enabled = Column(
+        Boolean,
+        default=True,
+        server_default=true(),
+        nullable=False,
+    )
+
+    high_enabled = Column(
+        Boolean,
+        default=True,
+        server_default=true(),
+        nullable=False,
+    )
+
+    medium_enabled = Column(
+        Boolean,
+        default=False,
+        server_default=false(),
+        nullable=False,
+    )
+
+    low_enabled = Column(
+        Boolean,
+        default=False,
+        server_default=false(),
+        nullable=False,
+    )
+    # ==========================================
+# SLACK ACCOUNT VERIFICATION
+# ==========================================
+
+class SlackLinkChallenge(Base):
+
+    __tablename__ = "slack_link_challenges"
+
+    user_id = Column(
+        Integer,
+        ForeignKey(
+            "users.id",
+            ondelete="CASCADE",
+        ),
+        primary_key=True,
+    )
+
+    slack_user_id = Column(
+        String(100),
+        nullable=False,
+    )
+
+    slack_team_id = Column(
+        String(100),
+        nullable=False,
+    )
+
+    challenge_id = Column(
+        String(64),
+        nullable=False,
+        unique=True,
+    )
+
+    code_digest = Column(
+        String(64),
+        nullable=False,
+    )
+
+    created_at = Column(
+        Integer,
+        nullable=False,
+    )
+
+    expires_at = Column(
+        Integer,
+        nullable=False,
+    )
+
+    attempts = Column(
+        Integer,
+        default=0,
+        nullable=False,
+    )
+
+    delivered = Column(
+        Boolean,
+        default=False,
+        server_default=false(),
+        nullable=False,
+    )
+    # ==========================================
+# SLACK VERIFICATION RATE LIMITING
+# ==========================================
+
+class SlackLinkRateLimit(Base):
+
+    __tablename__ = "slack_link_rate_limits"
+
+    key = Column(
+        String(255),
+        primary_key=True,
+    )
+
+    window_started_at = Column(
+        Integer,
+        nullable=False,
+    )
+
+    last_requested_at = Column(
+        Integer,
+        nullable=False,
+    )
+
+    request_count = Column(
+        Integer,
+        nullable=False,
+        default=0,
+    )
+# ==========================================
+# PERSISTENT SLACK DELIVERY QUEUE
+# ==========================================
+
+class SlackDelivery(Base):
+
+    __tablename__ = "slack_deliveries"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "incident_id",
+            name="uq_slack_user_incident",
+        ),
+    )
+
+    id = Column(
+        Integer,
+        primary_key=True,
+        autoincrement=True,
+    )
+
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    incident_id = Column(
+        String(150),
+        ForeignKey("incidents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    slack_user_id = Column(
+        String(100),
+        nullable=False,
+    )
+
+    slack_team_id = Column(
+        String(100),
+        nullable=False,
+    )
+
+    severity = Column(
+        String(20),
+        nullable=False,
+    )
+
+    status = Column(
+        String(20),
+        default="pending",
+        nullable=False,
+        index=True,
+    )
+
+    attempts = Column(
+        Integer,
+        default=0,
+        nullable=False,
+    )
+
+    created_at = Column(
+        Integer,
+        nullable=False,
+    )
+
+    next_attempt_at = Column(
+        Integer,
+        nullable=False,
+        index=True,
+    )
+
+    lease_token = Column(
+        String(64),
+        nullable=True,
+    )
+
+    lease_until = Column(
+        Integer,
+        nullable=True,
+    )
+
+    sent_at = Column(
+        Integer,
+        nullable=True,
+    )
+
+    slack_message_ts = Column(
+        String(100),
+        nullable=True,
+    )
+
+    last_error = Column(
+        String(500),
+        nullable=True,
+    )
+
+
+# ==================================================
+# LOCAL AI REFERENCE EXAMPLES
+# ==================================================
+
+class SampleError(Base):
+
+    __tablename__ = "sample_errors"
+
+    id = Column(Integer, primary_key=True)
+
+    title = Column(String(150), nullable=False)
+
+    application = Column(String(255), nullable=False)
+
+    application_key = Column(String(255), nullable=False)
+
+    message = Column(Text, nullable=False)
+
+    normalized_message = Column(Text, nullable=False)
+
+    severity = Column(String(20), nullable=False)
+
+    note = Column(Text, default="", nullable=False)
+
+    source = Column(String(20), nullable=False)
+
+    source_filename = Column(String(255), nullable=True)
+
+    created_by = Column(
+        Integer,
+        ForeignKey("users.id"),
+        nullable=False
+    )
+
+    created_at = Column(
+        String(40),
+        default=utc_now,
+        nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "application_key",
+            "normalized_message",
+            name="uq_sample_error_message"
+        ),
+        CheckConstraint(
+            "severity IN ('Low', 'Medium', 'High', 'Critical')",
+            name="ck_sample_error_severity"
+        ),
+    )

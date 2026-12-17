@@ -103,6 +103,25 @@ ERROR_EXAMPLES = [
 
 
 ERROR_PATTERNS = [
+
+    # HTTP proxy request failures
+    (
+        r"\bHTTP\s+(?:CONNECT|GET|POST|PUT|PATCH|"
+        r"DELETE|HEAD|OPTIONS)\b"
+        r"[^\r\n]*:\s*failed after\s+\S+"
+        r"\s+with\s+0\s+bytes transferred\b",
+        "Medium",
+        "Network Connection Failure"
+    ),
+
+    (
+        r"\b(?:application|service)(?:\s+process)?\s+"
+        r"(?:crashed|terminated unexpectedly)\b|"
+        r"\b(?:application|service)\s+crash\s+detected\b",
+        "Critical",
+        "Application Crash"
+    ),
+
     (
         r"server crash",
         "Critical",
@@ -264,6 +283,9 @@ def detection_result(
     }
 
 
+from app.sample_learning import match_reference
+
+
 class LocalErrorDetector:
 
     def __init__(self):
@@ -370,6 +392,20 @@ class LocalErrorDetector:
         # ==========================================
         # STEP 4: EXPLICIT APPLICATION ERRORS
         # ==========================================
+
+        learned = match_reference(
+            application,
+            clean_message
+        )
+
+        if learned is not None:
+
+            return detection_result(
+                True,
+                learned["severity"],
+                learned["title"],
+                "learned_reference"
+            )
 
         if level == "ERROR":
 

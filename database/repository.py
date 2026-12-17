@@ -1,3 +1,5 @@
+import time
+
 from sqlalchemy import select, or_, update
 
 from database.connection import SessionLocal
@@ -8,15 +10,24 @@ from database.models import (
     Incident,
     Investigation,
     Notification,
-    UserPreference
+    UserPreference,
+    SlackPreference,
+    SlackDelivery,
 )
 
+
+# ==========================================
+# SAVE INCOMING LOG AND INCIDENT
+# ==========================================
 
 def save_log(log, incident=None):
 
     with SessionLocal.begin() as db:
 
-        existing_log = db.get(Log, log["id"])
+        existing_log = db.get(
+            Log,
+            log["id"]
+        )
 
         if existing_log is None:
 
@@ -33,14 +44,20 @@ def save_log(log, incident=None):
                     severity=log.get("severity"),
                     detection_method=log.get(
                         "detectionMethod"
-                    )
+                    ),
                 )
             )
 
             db.flush()
 
+
+        # Normal logs do not require notifications.
+
         if incident is None:
             return
+
+
+        # Prevent duplicate incident creation.
 
         existing_incident = db.get(
             Incident,
@@ -50,128 +67,341 @@ def save_log(log, incident=None):
         if existing_incident is not None:
             return
 
+
+        # Save the detected incident.
+
         db.add(
             Incident(
                 id=incident["id"],
                 log_id=log["id"],
                 title=incident["title"],
                 severity=incident["severity"],
-                status="investigating"
+                status="investigating",
             )
         )
 
         db.flush()
 
-        # Create notifications according to
-        # each user's saved severity preferences.
 
         severity = str(
             incident["severity"]
         ).strip().lower()
 
-        severity_columns = {
-            "critical": UserPreference.critical_enabled,
-            "high": UserPreference.high_enabled,
-            "medium": UserPreference.medium_enabled,
-            "low": UserPreference.low_enabled
-        }
 
-        preference_column = severity_columns.get(
-            severity
+        # ==================================
+        # LOGLENS DASHBOARD NOTIFICATIONS
+        # ==================================
+
+        create_dashboard_notifications(
+            db,
+            incident["id"],
+            severity,
         )
 
-        if preference_column is None:
-            return
 
-        user_ids = db.scalars(
+        # ==================================
+        # PERSONALIZED SLACK NOTIFICATIONS
+        # ==================================
 
-            select(User.id)
+        queue_slack_notifications(
+            db,
+            incident["id"],
+            severity,
+        )
 
-            .outerjoin(
-                UserPreference,
-                UserPreference.user_id == User.id
+
+# ==========================================
+# CREATE DASHBOARD NOTIFICATIONS
+# ==========================================
+
+def create_dashboard_notifications(
+    db,
+    incident_id,
+    severity,
+):
+
+    severity_columns = {
+
+        "critical":
+            UserPreference.critical_enabled,
+
+        "high":
+            UserPreference.high_enabled,
+
+        "medium":
+            UserPreference.medium_enabled,
+
+        "low":
+            UserPreference.low_enabled,
+
+    }
+
+
+    preference_column = severity_columns.get(
+        severity
+    )
+
+    if preference_column is None:
+        return
+
+
+    user_ids = db.scalars(
+
+        select(User.id)
+
+        .outerjoin(
+            UserPreference,
+            UserPreference.user_id == User.id,
+        )
+
+        .where(
+
+            User.is_active.is_(True),
+
+            or_(
+
+                UserPreference.user_id.is_(None),
+
+                preference_column.is_(True),
+
+            ),
+
+        )
+
+    ).all()
+
+
+    for user_id in user_ids:
+
+        db.add(
+
+            Notification(
+
+                user_id=user_id,
+
+                incident_id=incident_id,
+
+                is_read=False,
+
             )
 
-            .where(
+        )
 
-                User.is_active.is_(True),
 
-                or_(
-                    UserPreference.user_id.is_(None),
-                    preference_column.is_(True)
-                )
+# ==========================================
+# QUEUE PERSONALIZED SLACK NOTIFICATIONS
+# ==========================================
+
+def queue_slack_notifications(
+    db,
+    incident_id,
+    severity,
+):
+
+    # Slack preferences are completely
+    # independent of dashboard preferences.
+
+    severity_columns = {
+
+        "critical":
+            SlackPreference.critical_enabled,
+
+        "high":
+            SlackPreference.high_enabled,
+
+        "medium":
+            SlackPreference.medium_enabled,
+
+        "low":
+            SlackPreference.low_enabled,
+
+    }
+
+
+    preference_column = severity_columns.get(
+        severity
+    )
+
+    if preference_column is None:
+        return
+
+
+    # Only active users with verified Slack
+    # accounts and matching preferences qualify.
+
+    recipients = db.execute(
+
+        select(
+
+            SlackPreference.user_id,
+
+            SlackPreference.slack_user_id,
+
+            SlackPreference.slack_team_id,
+
+        )
+
+        .join(
+
+            User,
+
+            User.id == SlackPreference.user_id,
+
+        )
+
+        .where(
+
+            User.is_active.is_(True),
+
+            SlackPreference.slack_enabled.is_(True),
+
+            SlackPreference.slack_user_id.is_not(None),
+
+            SlackPreference.slack_team_id.is_not(None),
+
+            preference_column.is_(True),
+
+        )
+
+    ).all()
+
+
+    now = int(time.time())
+
+
+    for recipient in recipients:
+
+        db.add(
+
+            SlackDelivery(
+
+                user_id=recipient.user_id,
+
+                incident_id=incident_id,
+
+                slack_user_id=recipient.slack_user_id,
+
+                slack_team_id=recipient.slack_team_id,
+
+                severity=severity,
+
+                status="pending",
+
+                attempts=0,
+
+                created_at=now,
+
+                next_attempt_at=now,
 
             )
 
-        ).all()
-
-        for user_id in user_ids:
-
-            db.add(
-                Notification(
-                    user_id=user_id,
-                    incident_id=incident["id"],
-                    is_read=False
-                )
-            )
+        )
 
 
-def save_investigation(incident_id, report, model):
+# ==========================================
+# SAVE AI INVESTIGATION REPORT
+# ==========================================
+
+def save_investigation(
+    incident_id,
+    report,
+    model,
+):
 
     with SessionLocal.begin() as db:
 
         incident = db.get(
             Incident,
-            incident_id
+            incident_id,
         )
 
         if incident is None:
-            raise ValueError("Incident not found")
+
+            raise ValueError(
+                "Incident not found"
+            )
+
 
         investigation = db.scalar(
-            select(Investigation).where(
-                Investigation.incident_id == incident_id
+
+            select(Investigation)
+
+            .where(
+
+                Investigation.incident_id
+                == incident_id
+
             )
+
         )
+
 
         if investigation is None:
 
             investigation = Investigation(
+
                 incident_id=incident_id
+
             )
 
             db.add(investigation)
 
+
         investigation.model = model
 
-        investigation.explanation = report["explanation"]
+        investigation.explanation = (
+            report["explanation"]
+        )
 
-        investigation.cause = report["cause"]
+        investigation.cause = (
+            report["cause"]
+        )
 
-        investigation.impact = report["impact"]
+        investigation.impact = (
+            report["impact"]
+        )
 
-        investigation.evidence = report["evidence"]
+        investigation.evidence = (
+            report["evidence"]
+        )
 
-        investigation.related_logs = report["relatedLogs"]
+        investigation.related_logs = (
+            report["relatedLogs"]
+        )
 
-        investigation.logs_to_check = report["logsToCheck"]
+        investigation.logs_to_check = (
+            report["logsToCheck"]
+        )
 
-        investigation.recommendations = report["recommendations"]
+        investigation.recommendations = (
+            report["recommendations"]
+        )
 
-        investigation.commands = report["commands"]
+        investigation.commands = (
+            report["commands"]
+        )
 
-        investigation.uncertainty = report["uncertainty"]
+        investigation.uncertainty = (
+            report["uncertainty"]
+        )
+
 
         incident.status = "completed"
 
 
-def mark_investigation_failed(incident_id):
+# ==========================================
+# MARK INVESTIGATION AS FAILED
+# ==========================================
+
+def mark_investigation_failed(
+    incident_id
+):
 
     with SessionLocal.begin() as db:
 
         incident = db.get(
             Incident,
-            incident_id
+            incident_id,
         )
 
         if incident is not None:
@@ -181,14 +411,30 @@ def mark_investigation_failed(incident_id):
                 incident.status = "failed"
 
 
+# ==========================================
+# RECOVER INTERRUPTED INVESTIGATIONS
+# ==========================================
+
 def recover_interrupted_investigations():
 
     with SessionLocal.begin() as db:
 
         result = db.execute(
+
             update(Incident)
-            .where(Incident.status == "investigating")
-            .values(status="failed")
+
+            .where(
+
+                Incident.status == "investigating"
+
+            )
+
+            .values(
+
+                status="failed"
+
+            )
+
         )
 
         return result.rowcount

@@ -1,323 +1,628 @@
+import { useEffect, useState } from "react";
+
 import {
-  Activity,
+  Zap,
   CheckCircle,
   AlertTriangle,
-  BrainCircuit,
+  FileText,
+  Sparkles,
 } from "lucide-react";
 
-import useDashboardSummary from "../hooks/useDashboardSummary";
+import { getHistory } from "../hooks/usePagedHistory";
 
+import "./LiveActivity.css";
+
+function number(value) {
+  return value == null
+    ? "N/A"
+    : Number(value).toLocaleString();
+}
+
+function time(value) {
+  const date = new Date(value);
+
+  return Number.isNaN(date.getTime())
+    ? "N/A"
+    : date.toLocaleTimeString();
+}
 
 export default function LiveActivity({
-  logs,
-  incidents,
   services = {},
   notificationLevels,
+  monitoringSettings = {},
+  paused = false,
+  onApplications,
 }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  const [summaryStyle, setSummaryStyle] =
+    useState("plain");
 
-  const localAIReady =
+  const application =
+    monitoringSettings.application || "";
+
+  const severityKey =
+    notificationLevels == null
+      ? null
+      : notificationLevels.join(",");
+
+  const localReady =
     services.localAI === "ready";
 
-  const aiAPIConnected =
+  const apiReady =
     services.aiAPI === "connected";
 
+  const rabbitReady =
+    services.rabbitmq === "connected";
 
-  // Retrieve accurate database statistics.
+  useEffect(() => {
+    if (paused) return;
 
-  const {
-    summary,
-    loading,
-    error,
-    retry,
-  } = useDashboardSummary(
-    notificationLevels,
-    logs[0]?.id,
-    incidents
-  );
+    const controller = new AbortController();
 
+    let timer;
 
-  // Display only the latest 20 visible logs.
+    setData(null);
+    setError("");
 
-  const recentLogs = logs.slice(0, 20);
+    async function refresh() {
+      const params = new URLSearchParams();
 
+      if (application) {
+        params.set("application", application);
+      }
 
-  const incidentMap = new Map(
-    incidents.map((incident) => [
-      incident.log.id,
-      incident,
-    ])
-  );
+      if (severityKey !== null) {
+        params.set("severity", severityKey);
+      }
 
+      try {
+        const result = await getHistory(
+          `dashboard/live-activity?${params}`,
+          controller.signal
+        );
+
+        if (!controller.signal.aborted) {
+          setData(result);
+          setError("");
+          onApplications?.(
+            result.applications ?? []
+          );
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setError(err.message);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          timer = setTimeout(refresh, 5000);
+        }
+      }
+    }
+
+    refresh();
+
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [
+    application,
+    severityKey,
+    paused,
+    onApplications,
+  ]);
 
   const statistics = [
     {
-      title: "Logs received",
-      value: summary?.totalLogs,
-      icon: Activity,
+      title: "Logs checked (1h)",
+      value: number(data?.logsChecked),
+      suffix: paused ? "Paused" : "live",
+      note: "Logs processed in the last hour",
+      icon: Zap,
+      color: "#006da8",
     },
     {
       title: "Normal activity",
-      value: summary?.normalLogs,
+      value:
+        data?.normalPercentage == null
+          ? "N/A"
+          : `${data.normalPercentage}%`,
+      suffix: data?.normalPercentage == null ? "No data" : "Normal",
+      note: "Cleared by local analyser",
       icon: CheckCircle,
+      color: "#18794e",
     },
     {
-      title: "Errors detected",
-      value: summary?.detectedErrors,
+      title: "Issues spotted",
+      value: number(data?.issuesSpotted),
+      suffix:
+        `${number(data?.completedInvestigations)} AI summarized`,
+      note: "Ready to review in Incidents",
       icon: AlertTriangle,
+      color: "#a40018",
     },
     {
-      title: "AI summaries ready",
-      value: summary?.completedInvestigations,
-      icon: BrainCircuit,
+      title: "Sample error matches",
+      value: number(data?.sampleMatches),
+      suffix: "matches",
+      note:
+        `${number(data?.savedReferences)} team examples saved`,
+      icon: FileText,
+      color: "#ae5700",
     },
   ];
 
+  const apps = data?.applicationActivity ?? [];
+
+  const activityMonitor = data?.activityAnomalies;
+
+  const activityByApp = new Map(
+    (activityMonitor?.results ?? []).map(item => [
+      item.application,
+      item,
+    ])
+  );
+
+  const unusualLogs = data?.unusualLogs ?? [];
+  const recentLogs = data?.recentLogs ?? [];
 
   return (
-    <div className="dashboard">
+    <div className="dashboard live-activity">
 
-      {/* AI service status */}
+      {paused && (
+        <div className="ll-view-notice">
+          Live view paused. Error detection,
+          investigations and Slack notifications continue.
+          Resume to refresh the dashboard.
+        </div>
+      )}
 
-      <div className="analysis-grid">
+      {error && (
+        <div className="dashboard-card" role="alert">
+          Dashboard refresh failed: {error}.
+          Retrying automatically.
+        </div>
+      )}
 
-        <div className="dashboard-card">
+      <div className="la-analysis-grid">
+
+        <section className="dashboard-card">
 
           <h3>Local log analyser layer</h3>
 
           <p>
-            Detects errors immediately as incoming
-            application logs are received.
+            Scans incoming messages on your server,
+            identifies errors and matches your saved
+            sample error examples.
           </p>
 
-          <span
-            className={`service-status ${
-              localAIReady ? "online" : "offline"
-            }`}
-          >
-
-            {localAIReady
-              ? "Local AI running"
-              : "Local AI unavailable"}
-
+          <span className={`la-badge ${
+            localReady ? "online" : "critical"
+          }`}>
+            {localReady
+              ? "Running locally"
+              : "Local analyser unavailable"}
           </span>
 
-        </div>
+          <div className="la-layer-details">
 
+            <div>
+              <small>Connected apps</small>
+              <strong>
+                {number(data?.activeApplications)}
+                {" apps sending recent events"}
+              </strong>
+            </div>
 
-        <div className="dashboard-card">
+            <div>
+              <small>Local checks</small>
+              <strong>
+                {activityMonitor?.status === "monitoring"
+                ? "Error bursts & sample matches"
+                : "Error classification & sample matches"}
+              </strong>
+            </div>
 
-          <h3>AI summary layer</h3>
+            <div>
+              <small>Privacy filter</small>
+              <strong>
+                Local redaction enabled
+              </strong>
+            </div>
+
+            <div>
+              <small>Human examples loaded</small>
+              <strong>
+                {number(data?.savedReferences)}
+                {" saved error patterns"}
+              </strong>
+            </div>
+
+          </div>
+
+        </section>
+
+        <section className="dashboard-card la-ai-card">
+
+          <div className="la-card-heading">
+            <h3>AI summary layer</h3>
+            <Sparkles size={20} color="#006da8" />
+          </div>
 
           <p>
-            Investigates detected errors independently
-            and provides technical solutions.
+            When the local analyser spots an issue,
+            it calls the AI API to provide an explanation
+            and technical steps to fix it.
           </p>
 
-          <span
-            className={`service-status ${
-              aiAPIConnected ? "online" : "offline"
-            }`}
-          >
+          <div className="la-ai-description">
 
-            {aiAPIConnected
-              ? "AI API connected"
-              : "AI API unavailable"}
+            <label htmlFor="ll-summary-style">
+              Summary style
+            </label>
 
-          </span>
+            <select
+              id="ll-summary-style"
+              value={summaryStyle}
+              onChange={(event) =>
+                setSummaryStyle(event.target.value)
+              }
+            >
+              <option value="plain">
+                Plain English (For everyone)
+              </option>
 
-        </div>
+              <option value="technical">
+                Technical details
+              </option>
+            </select>
+
+            <small>
+              Changes the recent unusual logs view.
+            </small>
+
+          </div>
+
+          <div className="la-api-status">
+
+            <span>AI API status</span>
+
+            <strong className={
+              apiReady ? "ll-online" : "ll-offline"
+            }>
+              {apiReady
+                ? "Connected"
+                : services.aiAPI === "rate_limited" ? "Rate limited" : "Not connected"}
+            </strong>
+
+          </div>
+
+        </section>
 
       </div>
-
-
-      {/* Statistics error handling */}
-
-      {error && (
-
-        <div className="dashboard-card">
-
-          <p>{error}</p>
-
-          <button
-            className="secondary-button"
-            onClick={retry}
-          >
-            Retry
-          </button>
-
-        </div>
-
-      )}
-
-
-      {/* Database statistics */}
 
       <div className="statistics-grid">
 
         {statistics.map(
-          ({ title, value, icon: Icon }) => (
-
+          ({ title, value, suffix, note, icon: Icon, color }) => (
             <div
-              className="dashboard-card"
+              className="dashboard-card la-stat-card"
               key={title}
             >
-
               <div className="stat-heading">
-
                 <span>{title}</span>
-
-                <Icon size={18} />
-
+                <Icon size={18} color={color} />
               </div>
 
-              <div className="stat-value">
-
-                {loading
-                  ? "..."
-                  : value == null
-                  ? "—"
-                  : value.toLocaleString()}
-
+              <div className="ll-live-stat">
+                <strong>{value}</strong>
+                <small style={{ color }}>{suffix}</small>
               </div>
 
+              <div className="la-stat-description">
+                {note}
+              </div>
             </div>
-
           )
         )}
 
       </div>
 
+      <div className="la-monitoring-grid">
 
-      {/* Recent application activity */}
+        <section className="la-table-card">
 
-      <div className="dashboard-card">
+          <div className="la-table-heading">
+            <h3>Connected apps</h3>
 
-        <h3>Recent activity</h3>
+            <span className="la-live-label">
+              {rabbitReady
+                ? "RabbitMQ connected"
+                : "RabbitMQ disconnected"}
+            </span>
+          </div>
 
-        <p>
-          Latest 20 visible application logs.
-          Statistics reflect retained records.
-        </p>
+          <div className="la-table-scroll">
 
+            <table className="la-table">
 
-        {recentLogs.length === 0 ? (
+              <thead>
+                <tr>
+                  <th>App name</th>
+                  <th>Status</th>
+                  <th className="la-number">
+                    Logs / min
+                  </th>
+                </tr>
+              </thead>
 
-          <p>Waiting for incoming application logs.</p>
+              <tbody>
 
-        ) : (
-
-          recentLogs.map((log) => {
-
-            const incident =
-              incidentMap.get(log.id);
-
-            const isError =
-              Boolean(log.isError || incident);
-
-            const severity = String(
-              incident?.severity ??
-              log.severity ??
-              "unknown"
-            ).toLowerCase().trim();
-
-
-            return (
-
-              <div
-                key={log.id}
-                className="incident-row"
-              >
-
-                {isError ? (
-
-                  <AlertTriangle
-                    size={18}
-                    color="#a40018"
-                  />
-
-                ) : (
-
-                  <CheckCircle
-                    size={18}
-                    color="#16a34a"
-                  />
-
+                {!apps.length && (
+                  <tr>
+                    <td colSpan={3}>
+                      {data
+                        ? "No application activity in the last hour."
+                        : "Waiting for activity data..."}
+                    </td>
+                  </tr>
                 )}
 
+                {apps.map((app) => (
+                  <tr key={app.application}>
 
-                <div>
+                    <td>
+                      <strong>
+                        {app.application}
+                      </strong>
+                    </td>
 
-                  <strong>
+                    <td>
+                      <span className={`la-badge ${app.color}`}>
+                        {app.status}
+                      </span>
 
-                    {incident?.title ??
-                      (isError
-                        ? "Application error"
-                        : "Normal activity")}
+                    <ActivityWindowStatus
+                      monitor={activityMonitor}
+                      result={activityByApp.get(app.application)}
+                    />
+                    </td>
 
-                  </strong>
+                    <td className="la-number">
+                      {number(app.logsPerMinute)}
+                    </td>
 
-                  <p>{log.message}</p>
+                  </tr>
+                ))}
 
-                  <p>
+              </tbody>
 
-                    {log.application}
+            </table>
 
-                    {" · "}
+          </div>
 
-                    {new Date(
-                      log.timestamp
-                    ).toLocaleTimeString()}
+          <div className="la-table-footer">
+            Based on observed application logs,
+            not a verified uptime check.
+          </div>
 
-                  </p>
+        </section>
 
+        <section className="la-table-card">
 
-                  {isError && incident && (
+          <div className="la-table-heading">
+            <h3>Recent unusual logs</h3>
 
-                    <p>
+            <span className="la-blue-text">
+              Flagged for AI summary
+            </span>
+          </div>
 
-                      {incident.status === "completed"
+          <div className="la-table-scroll">
 
-                        ? "Investigation completed"
+            <table className="la-table">
 
-                        : incident.status === "failed"
+              <thead>
+                <tr>
+                  <th>App</th>
+                  <th>What the analyser noticed</th>
+                </tr>
+              </thead>
 
-                        ? "Investigation unavailable"
+              <tbody>
 
-                        : "Investigation in progress..."}
-
-                    </p>
-
-                  )}
-
-                </div>
-
-
-                {isError ? (
-
-                  <span
-                    className={`severity-tag ${severity}`}
-                  >
-                    {severity}
-                  </span>
-
-                ) : (
-
-                  <span className="service-status online">
-                    Normal
-                  </span>
-
+                {!unusualLogs.length && (
+                  <tr>
+                    <td colSpan={2}>
+                      No recent unusual logs.
+                    </td>
+                  </tr>
                 )}
 
-              </div>
+                {unusualLogs.map((log) => (
+                  <tr key={log.incidentId}>
 
-            );
+                    <td>
+                      <strong>
+                        {log.application}
+                      </strong>
+                    </td>
 
-          })
+                    <td>
 
-        )}
+                      <div className="la-error-title">
+                        {log.title}
+                      </div>
+
+                      {summaryStyle === "technical" && (
+                        <div className="la-log-message">
+                          {log.message}
+                        </div>
+                      )}
+
+                      <div className="la-log-meta">
+
+                        <span className={`la-badge ${
+                          String(log.severity || "unknown")
+                            .toLowerCase()
+                        }`}>
+                          {log.severity}
+                        </span>
+
+                        {log.matchesSample && (
+                          <span className="ll-sample-match">
+                            Matches sample
+                          </span>
+                        )}
+
+                        <small>
+                          {time(log.receivedAt)}
+                        </small>
+
+                      </div>
+
+                    </td>
+
+                  </tr>
+                ))}
+
+              </tbody>
+
+            </table>
+
+          </div>
+
+        </section>
 
       </div>
 
+      <details className="la-table-card">
+
+        <summary className="la-details-heading">
+          Recent application activity
+          <span>Latest {recentLogs.length} logs</span>
+        </summary>
+
+        <div className="la-table-scroll">
+
+          <table className="la-table">
+
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Application</th>
+                <th>Message</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+
+            <tbody>
+
+              {recentLogs.map((log) => (
+                <tr key={log.id}>
+
+                  <td>
+                    {time(log.receivedAt || log.timestamp)}
+                  </td>
+
+                  <td>{log.application}</td>
+
+                  <td>{log.message}</td>
+
+                  <td>
+
+                    <span className={`la-badge ${
+                      log.isError
+                        ? String(log.severity || "unknown")
+                            .toLowerCase()
+                        : "online"
+                    }`}>
+                      {log.isError
+                        ? log.severity
+                        : "Normal"}
+                    </span>
+
+                  </td>
+
+                </tr>
+              ))}
+
+            </tbody>
+
+          </table>
+
+        </div>
+
+      </details>
+
+    </div>
+  );
+}
+
+
+
+
+function ActivityWindowStatus({ monitor, result }) {
+
+  if (monitor?.status !== "monitoring") {
+    return (
+      <div className="la-window-status neutral">
+        {monitor?.status === "unavailable"
+          ? "Burst monitoring unavailable"
+          : "Burst monitoring starting"}
+      </div>
+    );
+  }
+
+  if (!result) {
+    return (
+      <div className="la-window-status neutral">
+        No completed window activity
+      </div>
+    );
+  }
+
+  if (result.classification === "INSUFFICIENT_BASELINE") {
+    return (
+      <div className="la-window-status neutral">
+        Learning baseline ({result.trainingWindows}/
+        {result.requiredWindows} windows)
+      </div>
+    );
+  }
+
+  if (result.isAnomaly) {
+
+    const reasons = (result.reasons ?? [])
+      .slice(0, 2)
+      .map(reason => reason.description)
+      .join(". ");
+
+    return (
+      <div className="la-window-status unusual">
+
+        <strong>
+          {result.classification === "STRONG_ANOMALY_SIGNAL"
+            ? "Strong anomaly signal"
+            : "Unusual activity"}
+        </strong>
+
+        <div>
+          {reasons || "Activity differs from the learned baseline."}
+        </div>
+
+        <div>
+          {result.errors} errors in {result.logsChecked} logs
+        </div>
+
+      </div>
+    );
+  }
+
+  return (
+    <div className="la-window-status normal">
+      Within learned baseline
     </div>
   );
 }

@@ -1,0 +1,71 @@
+services:
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: loglens
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Required}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  backend:
+    image: loglens-backend:staging
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env.staging
+    environment:
+      RABBITMQ_URL: amqp://loglens:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+      LOGLENS_DATABASE_PATH: /app/data/loglens.db
+      AUTH_COOKIE_SECURE: "false"
+    volumes:
+      - loglens_data:/app/data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/openapi.json', timeout=5)"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  slack-worker:
+    image: loglens-backend:staging
+    restart: unless-stopped
+    command: ["python", "-m", "app.slack_worker"]
+    env_file:
+      - .env.staging
+    environment:
+      LOGLENS_DATABASE_PATH: /app/data/loglens.db
+    volumes:
+      - loglens_data:/app/data
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  frontend:
+    image: loglens-frontend:staging
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_URL: "/"
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  loglens_data:
+  rabbitmq_data:

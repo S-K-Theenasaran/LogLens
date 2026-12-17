@@ -941,3 +941,390 @@ button:disabled {
     transition: none;
   }
 }
+/* ==========================================
+   LOGLENS COMPACT WORKSPACE
+   ========================================== */
+
+.sidebar {
+  width: 230px;
+  padding: 14px;
+}
+
+.sidebar-section {
+  padding: 16px 0;
+}
+
+.nav-item {
+  padding: 9px 10px;
+  font-size: 13px;
+}
+
+.main-content {
+  padding: 24px 26px;
+}
+
+.page-header h1 {
+  font-size: 24px;
+}
+
+.page-header {
+  padding-bottom: 16px;
+}
+
+.page-content {
+  padding-top: 18px;
+}
+
+.dashboard {
+  gap: 18px;
+}
+
+.dashboard-card {
+  padding: 16px;
+  border-radius: 4px;
+}
+
+.dashboard-card h3 {
+  font-size: 15px;
+}
+
+.stat-value {
+  font-size: 25px;
+  margin-top: 10px;
+}
+
+.notification-count {
+  background: #fce0e0;
+  color: #a40018;
+  border-radius: 4px;
+}
+
+/* ==========================================
+   RIGHT-SIDE ALERT PANEL
+   ========================================== */
+
+.alert-side-panel {
+  position: fixed;
+  right: 12px;
+  top: 80px;
+  bottom: 16px;
+  z-index: 9999;
+
+  width: min(340px, calc(100vw - 24px));
+
+  display: flex;
+  flex-direction: column;
+
+  background: #f8f7f5;
+  border: 1px solid #dedede;
+  border-radius: 8px;
+
+  box-shadow: 0 6px 24px #0002;
+  overflow: hidden;
+}
+
+.alert-panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 14px;
+  background: white;
+  border-bottom: 1px solid #dedede;
+}
+
+.alert-panel-header strong {
+  display: block;
+  font-size: 14px;
+}
+
+.alert-panel-header span {
+  display: block;
+  font-size: 11px;
+  color: #666;
+  margin-top: 4px;
+}
+
+.alert-panel-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 10px 12px;
+  border-bottom: 1px solid #dedede;
+}
+
+.alert-panel-actions button {
+  color: #a40018;
+  border-color: #e1b8be;
+}
+
+.alert-panel-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.alert-panel-list .alert-popup {
+  box-shadow: none;
+  border-radius: 5px;
+}
+
+.alert-panel-list .popup-header {
+  padding: 9px 12px;
+}
+
+.alert-panel-list .popup-body {
+  padding: 12px;
+}
+
+.alert-panel-list .popup-body h3 {
+  font-size: 14px;
+}
+
+.alert-panel-launcher {
+  position: fixed;
+  right: 16px;
+  bottom: 20px;
+  z-index: 9999;
+
+  padding: 12px 18px;
+  border: 1px solid #a40018;
+  border-radius: 6px;
+
+  color: white;
+  background: #a40018;
+  font-size: 13px;
+  font-weight: 600;
+
+  box-shadow: 0 4px 16px #0002;
+}
+
+@media (max-width: 800px) {
+  .main-content {
+    padding: 16px;
+  }
+
+  .alert-side-panel {
+    top: 65px;
+    bottom: 12px;
+  }
+}
+
+
+
+/* LOGLENS MONITORING DASHBOARD */
+
+.ll-page-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.ll-page-heading > div {
+  flex: 1;
+  min-width: 220px;
+}
+
+.ll-page-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid #deddda;
+  background: white;
+  border-radius: 4px;
+  padding: 11px 14px;
+  color: #202425;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ll-page-action svg {
+  color: #006da8;
+}
+
+.ll-page-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ll-interval-group {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 5px;
+  background: #eeedeb;
+  border: 1px solid #deddda;
+  border-radius: 4px;
+}
+
+.ll-interval-group button {
+  padding: 9px 4px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  color: #444;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ll-interval-group button.active {
+  background: white;
+  border-color: #deddda;
+  color: #161616;
+}
+
+.ll-settings-help {
+  display: block;
+  margin-top: 10px;
+  font-size: 11px;
+  color: #777;
+  line-height: 1.5;
+}
+
+.live-activity .statistics-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.live-activity .la-analysis-grid {
+  grid-template-columns: 2fr 1fr;
+  gap: 20px;
+}
+
+.live-activity .la-monitoring-grid {
+  gap: 20px;
+  align-items: stretch;
+}
+
+.live-activity .la-layer-details {
+  border: 1px solid #deddda;
+  padding: 18px;
+  gap: 16px;
+}
+
+.live-activity .la-layer-details strong {
+  font-size: 14px;
+}
+
+.live-activity .la-layer-details small {
+  font-size: 12px;
+}
+
+.live-activity .la-ai-description label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.live-activity .la-ai-description select {
+  width: 100%;
+  padding: 11px;
+  font: inherit;
+  font-size: 13px;
+  border: 1px solid #deddda;
+  border-radius: 4px;
+  background: white;
+}
+
+.live-activity .la-ai-description small {
+  margin-top: 7px;
+}
+
+.ll-live-stat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.ll-live-stat strong {
+  font-size: 26px;
+  line-height: 1.2;
+}
+
+.ll-live-stat small {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.live-activity .la-table-heading h3 {
+  font-size: 18px;
+}
+
+.live-activity .la-table td {
+  padding: 15px 12px;
+}
+
+.ll-online {
+  color: #18794e;
+}
+
+.ll-offline {
+  color: #a40018;
+}
+
+.ll-sample-match {
+  padding: 3px 6px;
+  border-radius: 3px;
+  background: #e5f0fc;
+  color: #06456c;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ll-view-notice {
+  background: #fff4d8;
+  border: 1px solid #e7d5a8;
+  padding: 13px;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.ll-notification-settings {
+  border: 1px solid #deddda;
+  border-radius: 4px;
+  padding: 14px;
+  background: white;
+}
+
+.ll-notification-settings summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ll-notification-settings[open] summary {
+  margin-bottom: 16px;
+}
+
+.alerts-page > form:empty {
+  display: none;
+}
+
+@media (max-width: 1200px) {
+  .live-activity .statistics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1050px) {
+  .live-activity .la-analysis-grid,
+  .live-activity .la-monitoring-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 650px) {
+  .live-activity .statistics-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -6,7 +6,6 @@ import {
   BarChart3,
   FileText,
   Database,
-  Zap,
 } from "lucide-react";
 
 const navigation = [
@@ -18,18 +17,42 @@ const navigation = [
   { name: "RabbitMQ Streams", icon: Database },
 ];
 
-function Sidebar({
+export default function Sidebar({
   activePage,
   setActivePage,
   notificationCount = 0,
   connectionStatus = "disconnected",
+  services = {},
+  applications = [],
+  monitoringSettings,
+  onMonitoringChange,
 }) {
-  const isConnected =
+  const connected =
     connectionStatus === "connected";
+
+  const localReady =
+    services.localAI === "ready";
+
+  const apiReady =
+    services.aiAPI === "connected";
+
+  const monitoring =
+    connected &&
+    localReady &&
+    services.rabbitmq === "connected";
+
+  function update(field, value) {
+    onMonitoringChange((previous) => ({
+      ...previous,
+      [field]: value,
+    }));
+  }
 
   return (
     <aside className="sidebar">
+
       <div className="brand">
+
         <div className="brand-icon">
           <Activity size={24} />
         </div>
@@ -39,20 +62,20 @@ function Sidebar({
           <p>Smart Log Monitor</p>
         </div>
 
-        {/* Dynamic backend connection badge */}
-        <span
-          className={`connection-badge ${
-            isConnected ? "connected" : ""
-          }`}
-        >
-          {isConnected ? "Live" : "Offline"}
+        <span className={`connection-badge ${
+          connected ? "connected" : ""
+        }`}>
+          {connected ? "Live" : "Offline"}
         </span>
+
       </div>
 
       <div className="sidebar-section">
+
         <h3>WORKSPACE</h3>
 
         <nav>
+
           {navigation.map(({ name, icon: Icon }) => (
             <button
               key={name}
@@ -63,7 +86,6 @@ function Sidebar({
               onClick={() => setActivePage(name)}
             >
               <Icon size={18} />
-
               <span>{name}</span>
 
               {name === "Alerts" &&
@@ -74,47 +96,125 @@ function Sidebar({
                 )}
             </button>
           ))}
+
         </nav>
+
       </div>
 
       <div className="sidebar-section">
+
         <h3>MONITORING SETTINGS</h3>
 
         <label htmlFor="app-service">
           App or service
         </label>
 
-        <select id="app-service" disabled>
-          <option>All connected apps</option>
+        <select
+          id="app-service"
+          value={monitoringSettings.application}
+          onChange={(event) =>
+            update("application", event.target.value)
+          }
+        >
+          <option value="">
+            All connected apps
+          </option>
+
+          {applications.map((app) => (
+            <option key={app} value={app}>
+              {app}
+            </option>
+          ))}
+
         </select>
 
-        <label>Detection mode</label>
+        <label htmlFor="alert-sensitivity">
+          Alert sensitivity
+        </label>
 
-        <div className="detection-mode">
-          <Zap size={16} />
-          <span>Real-time monitoring</span>
+        <select
+          id="alert-sensitivity"
+          value={monitoringSettings.sensitivity}
+          onChange={(event) =>
+            update("sensitivity", event.target.value)
+          }
+        >
+
+          <option value="sensitive">
+            Sensitive
+          </option>
+
+          <option value="balanced">
+            Balanced (Recommended)
+          </option>
+
+          <option value="conservative">
+            Conservative
+          </option>
+
+        </select>
+
+        <label>Check interval</label>
+
+        <div
+          className="ll-interval-group"
+          role="group"
+          aria-label="Alert grouping interval"
+        >
+
+          {[1, 5, 15].map((interval) => (
+            <button
+              key={interval}
+              type="button"
+              aria-pressed={
+                monitoringSettings.interval === interval
+              }
+              className={
+                monitoringSettings.interval === interval
+                  ? "active"
+                  : ""
+              }
+              onClick={() =>
+                update("interval", interval)
+              }
+            >
+              {interval}m
+            </button>
+          ))}
+
         </div>
+
+        <small className="ll-settings-help">
+          Dashboard view settings.
+          Detection continues in real time.
+        </small>
+
       </div>
 
       <div className="sidebar-footer">
 
-        {/* Dynamic backend connection status */}
         <div className="status-row">
-          <span
-            className={`status-dot ${
-              isConnected ? "connected" : ""
-            }`}
-          />
 
-          {isConnected
-            ? "Backend connected"
-            : "Backend not connected"}
+          <span className={`status-dot ${
+            monitoring ? "connected" : ""
+          }`} />
+
+          {monitoring
+            ? "Monitoring active"
+            : "Monitoring unavailable"}
+
         </div>
 
-        <p>LogLens V2.0</p>
+        <p>
+          {localReady && apiReady
+            ? "Local analyser + AI ready"
+            : localReady
+              ? "Local analyser ready ? AI unavailable"
+              : "Local analyser unavailable"}
+        </p>
+
       </div>
+
     </aside>
   );
 }
-
-export default Sidebar;

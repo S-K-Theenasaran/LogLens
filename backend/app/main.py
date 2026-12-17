@@ -1,4 +1,4 @@
-﻿import asyncio
+import asyncio
 import logging
 import time
 
@@ -6,9 +6,10 @@ import jwt
 from app.history_routes import router as history_router
 from app.user_routes import router as user_router
 from app.notification_routes import router as notification_router
+from app.slack_link_routes import router as slack_link_router
 
 from contextlib import asynccontextmanager
-
+from app.slack_routes import router as slack_router
 from fastapi import FastAPI, Cookie, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -26,8 +27,10 @@ from app.user_routes import (
 from app.history_routes import router as history_router
 from app.event_stream import event_stream
 from app.local_ai import LocalErrorDetector
+from app.sample_learning import initialize_references
 from app.ai_investigator import AIInvestigator
 from app.rabbitmq_consumer import consume_logs
+from app.activity_monitor import monitor_activity
 
 from database.connection import SessionLocal
 from database.rotation import run_daily_rotation
@@ -56,6 +59,16 @@ SESSION_CHECK_INTERVAL = 15
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+
+    reference_count = await asyncio.to_thread(
+        initialize_references
+    )
+
+    logging.info(
+        "Loaded %s learned error references",
+        reference_count
+    )
+
 
     interrupted = await asyncio.to_thread(
         recover_interrupted_investigations
@@ -104,6 +117,10 @@ async def lifespan(app: FastAPI):
         "Daily log rotation initialized"
     )
 
+    activity_task = asyncio.create_task(
+        monitor_activity()
+    )
+
     try:
 
         yield
@@ -112,12 +129,14 @@ async def lifespan(app: FastAPI):
 
         consumer_task.cancel()
         rotation_task.cancel()
+        activity_task.cancel()
 
         try:
 
             await asyncio.gather(
                 consumer_task,
                 rotation_task,
+                activity_task,
                 return_exceptions=True
             )
 
@@ -178,7 +197,8 @@ app.include_router(history_router)
 app.include_router(user_router)
 app.include_router(ingestion_router)
 app.include_router(notification_router)
-
+app.include_router(slack_router)
+app.include_router(slack_link_router)
 
 # ==========================================
 # VALIDATE REAL-TIME USER SESSION

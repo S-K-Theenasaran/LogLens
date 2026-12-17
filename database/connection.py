@@ -1,13 +1,22 @@
+import os
+
 from pathlib import Path
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 
-# Separate database directory.
 DATABASE_DIR = Path(__file__).resolve().parent
 
-DATABASE_PATH = DATABASE_DIR / "loglens.db"
+DATABASE_PATH = Path(
+    os.getenv("LOGLENS_DATABASE_PATH")
+    or str(DATABASE_DIR / "loglens.db")
+).expanduser().resolve()
+
+DATABASE_PATH.parent.mkdir(
+    parents=True,
+    exist_ok=True
+)
 
 DATABASE_URL = f"sqlite:///{DATABASE_PATH.as_posix()}"
 

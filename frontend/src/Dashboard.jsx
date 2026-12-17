@@ -1,10 +1,13 @@
 ﻿import { useState, useEffect, useMemo } from "react";
+import { Download, PauseCircle, PlayCircle } from "lucide-react";
 
 import IncidentReport from "./components/IncidentReport";
 import Sidebar from "./components/Sidebar";
 import AlertPopup from "./components/AlertPopup";
 import NotificationPreferences from "./components/NotificationPreferences";
+import SlackPreferences from "./components/SlackPreferences";
 
+import Alerts from "./pages/Alerts";
 import ErrorPatterns from "./pages/ErrorPatterns";
 import SampleErrors from "./pages/SampleErrors";
 import LiveActivity from "./pages/LiveActivity.jsx";
@@ -21,10 +24,10 @@ import "./styles/global.css";
 
 const descriptions = {
   "Live Activity":
-    "Monitor incoming application logs in real time.",
+    "Incoming app logs are checked by the local analyser, then summarized by AI when an issue is found.",
 
   Alerts:
-    "View errors detected by the local AI.",
+    "Issues spotted by the local log analyser, with plain-English AI summaries on what happened and how to fix it.",
 
   Incidents:
     "Review AI investigations and technical solutions.",
@@ -50,18 +53,22 @@ function normalizeSeverity(severity) {
     .trim();
 }
 
+
 function matchesSeverity(item, levels) {
   return levels.includes(
     normalizeSeverity(item.severity)
   );
 }
 
+
 function isVisibleLog(log, levels) {
+
   if (!log.isError) {
     return true;
   }
 
   return matchesSeverity(log, levels);
+
 }
 
 
@@ -85,10 +92,11 @@ function Pagination({ history }) {
   );
 
   return (
+
     <div className="pagination-toolbar">
 
       <span>
-       Showing {start}–{end} of {history.total}
+        Showing {start}–{end} of {history.total}
       </span>
 
       <div className="pagination-buttons">
@@ -116,8 +124,11 @@ function Pagination({ history }) {
         </button>
 
       </div>
+
     </div>
+
   );
+
 }
 
 
@@ -128,7 +139,9 @@ function Pagination({ history }) {
 function HistoryStatus({ history }) {
 
   if (history.error) {
+
     return (
+
       <div className="dashboard-card">
 
         <p>{history.error}</p>
@@ -141,18 +154,25 @@ function HistoryStatus({ history }) {
         </button>
 
       </div>
+
     );
+
   }
 
   if (!history.ready) {
+
     return (
+
       <div className="dashboard-card">
         Loading records...
       </div>
+
     );
+
   }
 
   return null;
+
 }
 
 
@@ -182,6 +202,7 @@ function mergeIncident(saved, live) {
     ...saved,
     ...live,
   };
+
 }
 
 
@@ -189,10 +210,31 @@ function mergeIncident(saved, live) {
 // MAIN APPLICATION
 // ==========================================
 
-function Dashboard({ user, onLogout, logoutPending, logoutError }) {
+function Dashboard({
+  user,
+  onLogout,
+  logoutPending,
+  logoutError,
+}) {
 
   const [activePage, setActivePage] =
     useState("Live Activity");
+
+  const [monitoringSettings, setMonitoringSettings] =
+    useState({
+      application: "",
+      sensitivity: "balanced",
+      interval: 5,
+    });
+
+  const [monitoringApps, setMonitoringApps] =
+    useState([]);
+
+  const [liveViewPaused, setLiveViewPaused] =
+    useState(false);
+
+  const [alertDownloadReady, setAlertDownloadReady] =
+    useState(false);
 
   const [selectedIncident, setSelectedIncident] =
     useState(null);
@@ -215,6 +257,7 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
   // ========================================
 
   const {
+
     logs,
     incidents,
 
@@ -225,16 +268,16 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
     connectionStatus,
     services,
 
-   notificationLevels,
-   setNotificationLevel,
+    notificationLevels,
+    setNotificationLevel,
 
-   preferencesLoaded,
-   preferencesSaving,
-   preferencesError,
-   retryPreferences,
+    preferencesLoaded,
+    preferencesSaving,
+    preferencesError,
+    retryPreferences,
 
-   notificationError,
-   retryNotifications,
+    notificationError,
+    retryNotifications,
 
     dismissNotification,
     markAsRead,
@@ -280,27 +323,37 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
   // ========================================
 
   const incidentHistory = usePagedHistory(
+
     "incidents",
+
     10,
 
-    activePage === "Alerts" ||
-      activePage === "Incidents",
+    activePage === "Incidents",
 
     incidents,
+
     true,
+
     notificationLevels
+
   );
 
+
   const logHistory = usePagedHistory(
+
     "logs",
+
     50,
 
     activePage === "RabbitMQ Streams" &&
       !selectedLogId,
 
     logs[0]?.id,
+
     false,
+
     notificationLevels
+
   );
 
 
@@ -339,66 +392,88 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
   // even after incidents leave the live cache.
 
   const notifications = allNotifications.filter(
+
     (id) =>
       notificationLevels.includes(
         notificationSeverities.get(id)
       )
+
   );
 
 
+  const [alertsCollapsed, setAlertsCollapsed] = useState(false);
+
   const popupIds = allPopupIds.filter(
+
     (id) => visibleIncidentIds.has(id)
+
   );
 
 
   function markAllVisibleAsRead() {
-    markNotificationsAsRead(notifications);
+
+    markNotificationsAsRead(
+      notifications
+    );
+
   }
 
 
- async function updateSeverityPreference(
-  severity,
-  enabled
-) {
+  // ========================================
+  // UPDATE LOG LENS SEVERITY PREFERENCES
+  // ========================================
 
-  const saved = await setNotificationLevel(
+  async function updateSeverityPreference(
     severity,
     enabled
-  );
+  ) {
 
-  if (!saved) return;
+    const saved = await setNotificationLevel(
+      severity,
+      enabled
+    );
 
-  if (!enabled) {
+    if (!saved) return;
 
-    // Dismiss pop-ups for disabled severities.
+    if (!enabled) {
 
-    allPopupIds.forEach((id) => {
+      // Dismiss pop-ups for disabled severities.
 
-      const incident = liveIncidentMap.get(id);
+      allPopupIds.forEach((id) => {
+
+        const incident =
+          liveIncidentMap.get(id);
+
+        if (
+          incident &&
+          normalizeSeverity(
+            incident.severity
+          ) === normalizeSeverity(severity)
+        ) {
+
+          dismissNotification(id);
+
+        }
+
+      });
+
+
+      // Close a disabled selected incident.
 
       if (
-        incident &&
-        normalizeSeverity(incident.severity) ===
-          normalizeSeverity(severity)
+        selectedIncident &&
+        normalizeSeverity(
+          selectedIncident.severity
+        ) === normalizeSeverity(severity)
       ) {
-        dismissNotification(id);
+
+        setSelectedIncident(null);
+
       }
 
-    });
-
-    // Close a disabled selected incident.
-
-    if (
-      selectedIncident &&
-      normalizeSeverity(selectedIncident.severity) ===
-        normalizeSeverity(severity)
-    ) {
-      setSelectedIncident(null);
     }
 
   }
-
-}
 
 
   // ========================================
@@ -436,6 +511,7 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
           liveIncidentMap.get(
             selectedIncident.id
           )
+
         )
 
       : null;
@@ -480,12 +556,15 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
                   )
 
                   .filter(Boolean)
+
             )
 
           ),
+
         ].sort()
 
       : []
+
   );
 
 
@@ -501,6 +580,7 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
     if (ids.length === 0) {
       return;
     }
+
 
     Promise.allSettled(
 
@@ -529,9 +609,11 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
           .map(
             (result) => result.value
           )
+
       );
 
     });
+
 
     return () => controller.abort();
 
@@ -558,17 +640,24 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
       new AbortController();
 
     setSelectedLog(null);
+
     setSelectedLogError("");
 
+
     getHistory(
+
       `logs/${encodeURIComponent(selectedLogId)}`,
+
       controller.signal
+
     )
 
       .then((log) => {
 
         if (!controller.signal.aborted) {
+
           setSelectedLog(log);
+
         }
 
       })
@@ -579,10 +668,15 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
           !controller.signal.aborted &&
           error.name !== "AbortError"
         ) {
-          setSelectedLogError(error.message);
+
+          setSelectedLogError(
+            error.message
+          );
+
         }
 
       });
+
 
     return () => controller.abort();
 
@@ -596,20 +690,26 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
   function navigate(page) {
 
     setSelectedIncident(null);
+
     setSelectedLogId(null);
 
     if (
       page === "Alerts" ||
       page === "Incidents"
     ) {
+
       incidentHistory.first();
+
     }
 
     if (page === "RabbitMQ Streams") {
+
       logHistory.first();
+
     }
 
     setActivePage(page);
+
   }
 
 
@@ -625,30 +725,37 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
     }
 
     setSelectedIncident(incident);
+
     setSelectedLogId(null);
 
     setActivePage("Incidents");
 
     markAsRead(incident.id);
+
     dismissNotification(incident.id);
+
   }
 
 
   function viewLog(logId) {
 
     setSelectedLogId(logId);
+
     setSelectedIncident(null);
 
     setActivePage("RabbitMQ Streams");
+
   }
 
 
   function viewAllLogs() {
 
     setSelectedLogId(null);
-    setSelectedLog(null);
+
+    setSelectedIncident(null);
 
     logHistory.first();
+
   }
 
 
@@ -669,28 +776,19 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
 
         return (
           <LiveActivity
-
-            logs={filteredLogs}
-
-            incidents={filteredIncidents}
-
             services={services}
-
-            notificationLevels={
-              notificationLevels
-            }
-
+            notificationLevels={notificationLevels}
+            monitoringSettings={monitoringSettings}
+            paused={liveViewPaused}
+            onApplications={setMonitoringApps}
           />
         );
 
 
-      // ====================================
-      // ERROR PATTERNS
-      // ====================================
-
       case "Error Patterns":
 
         return (
+
           <ErrorPatterns
 
             incidents={filteredIncidents}
@@ -700,6 +798,7 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
             }
 
           />
+
         );
 
 
@@ -745,6 +844,7 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
 
 
         return (
+
           <>
 
             {selectedLogId ? (
@@ -752,17 +852,25 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
               <>
 
                 <button
+
                   className="secondary-button"
+
                   onClick={viewAllLogs}
+
                 >
+
                   View all logs
+
                 </button>
+
 
                 {!focusedLog && (
 
                   <div className="dashboard-card">
+
                     {selectedLogError ||
                       "Loading original log..."}
+
                   </div>
 
                 )}
@@ -800,7 +908,9 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
             )}
 
           </>
+
         );
+
       }
 
 
@@ -809,56 +919,177 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
       // ====================================
 
       case "Alerts":
-      case "Incidents":
 
         return (
           <div className="dashboard">
 
-            {/* Severity preferences */}
+            {notificationError && (
+              <div className="dashboard-card" role="alert">
+                <p>{notificationError}</p>
+
+                <button
+                  className="secondary-button"
+                  onClick={retryNotifications}
+                >
+                  Retry notifications
+                </button>
+              </div>
+            )}
+
+            <Alerts
+              monitoringSettings={monitoringSettings}
+              notificationLevels={notificationLevels}
+              notifications={notifications}
+              onViewIncident={viewIncident}
+              onMarkAsRead={markAsRead}
+              onOpenIncidents={() => navigate("Incidents")}
+              onApplications={setMonitoringApps}
+              onReportReady={setAlertDownloadReady}
+              showDownloadButton={false}
+            />
+
+            <details className="ll-notification-settings">
+              <summary>
+                Notification settings - {notifications.length} unread
+              </summary>
+
+              <NotificationPreferences
+                selectedLevels={notificationLevels}
+                onChange={updateSeverityPreference}
+                loaded={preferencesLoaded}
+                saving={preferencesSaving}
+                error={preferencesError}
+                onRetry={retryPreferences}
+              />
+
+              <SlackPreferences />
+
+              <div className="alerts-toolbar">
+                <span>
+                  {notifications.length} unread notifications
+                </span>
+
+                <button
+                  className="secondary-button"
+                  onClick={markAllVisibleAsRead}
+                  disabled={!notifications.length}
+                >
+                  Mark all as read
+                </button>
+              </div>
+
+            </details>
+
+          </div>
+        );
+
+      case "Incidents":
+
+        return (
+
+          <div className="dashboard">
+
+
+            {/* ============================= */}
+            {/* NOTIFICATION PREFERENCES      */}
+            {/* ============================= */}
 
             {activePage === "Alerts" && (
 
-             <NotificationPreferences
-              selectedLevels={notificationLevels}
-              onChange={updateSeverityPreference}
-              loaded={preferencesLoaded}
-              saving={preferencesSaving}
-              error={preferencesError}
-              onRetry={retryPreferences}
-              />      
+              <>
+
+                {/* LogLens dashboard preferences */}
+
+                <NotificationPreferences
+
+                  selectedLevels={
+                    notificationLevels
+                  }
+
+                  onChange={
+                    updateSeverityPreference
+                  }
+
+                  loaded={
+                    preferencesLoaded
+                  }
+
+                  saving={
+                    preferencesSaving
+                  }
+
+                  error={
+                    preferencesError
+                  }
+
+                  onRetry={
+                    retryPreferences
+                  }
+
+                />
+
+
+                {/* Independent Slack preferences */}
+
+                <SlackPreferences />
+
+              </>
+
             )}
 
 
-            {/* Notification management */}
+            {/* ============================= */}
+            {/* NOTIFICATION ERRORS           */}
+            {/* ============================= */}
+
             {notificationError && (
 
-  <div
-    className="dashboard-card"
-    role="alert"
-  >
+              <div
 
-    <h3>Notification synchronization failed</h3>
+                className="dashboard-card"
 
-    <p>{notificationError}</p>
+                role="alert"
 
-    <button
-      type="button"
-      onClick={retryNotifications}
-    >
-      Retry synchronization
-    </button>
+              >
 
-  </div>
+                <h3>
+                  Notification synchronization failed
+                </h3>
 
-)}
+                <p>{notificationError}</p>
+
+                <button
+
+                  type="button"
+
+                  className="secondary-button"
+
+                  onClick={retryNotifications}
+
+                >
+
+                  Retry synchronization
+
+                </button>
+
+              </div>
+
+            )}
+
+
+            {/* ============================= */}
+            {/* NOTIFICATION MANAGEMENT       */}
+            {/* ============================= */}
 
             {activePage === "Alerts" && (
 
               <div className="alerts-toolbar">
 
                 <span>
+
                   {notifications.length} unread
                   notifications
+
                 </span>
 
                 <button
@@ -874,7 +1105,9 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
                   }
 
                 >
+
                   Mark all as read
+
                 </button>
 
               </div>
@@ -882,7 +1115,9 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
             )}
 
 
-            {/* Selected incident navigation */}
+            {/* ============================= */}
+            {/* SELECTED INCIDENT NAVIGATION  */}
+            {/* ============================= */}
 
             {hasSelectedIncident ? (
 
@@ -899,7 +1134,9 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
                 }}
 
               >
+
                 View all incidents
+
               </button>
 
             ) : (
@@ -911,7 +1148,9 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
             )}
 
 
-            {/* Empty state */}
+            {/* ============================= */}
+            {/* EMPTY STATE                   */}
+            {/* ============================= */}
 
             {incidentHistory.ready &&
               visibleIncidents.length === 0 && (
@@ -919,15 +1158,23 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
                 <div className="dashboard-card">
 
                   <h3>
+
                     {activePage === "Alerts"
+
                       ? "No visible alerts"
+
                       : "No visible incidents"}
+
                   </h3>
 
                   <p>
+
                     {notificationLevels.length === 0
+
                       ? "No severity levels are enabled."
+
                       : "No records match your selected severity levels."}
+
                   </p>
 
                 </div>
@@ -935,20 +1182,37 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
               )}
 
 
-            {/* Incident cards */}
+            {/* ============================= */}
+            {/* INCIDENT CARDS                */}
+            {/* ============================= */}
 
-            {visibleIncidents.map((incident) => {
+            {activePage === "Alerts" && (
+              <Alerts
+                incidents={visibleIncidents}
+                liveIncidents={filteredIncidents}
+                notifications={notifications}
+                onViewIncident={viewIncident}
+                onMarkAsRead={markAsRead}
+              />
+            )}
+
+            {activePage === "Incidents" &&
+              visibleIncidents.map((incident) => {
 
               const isUnread =
                 notifications.includes(
                   incident.id
                 );
 
+
               return (
 
                 <div
+
                   className="dashboard-card"
+
                   key={incident.id}
+
                 >
 
                   <h3>{incident.title}</h3>
@@ -957,39 +1221,52 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
                   {isUnread && (
 
                     <span className="unread-indicator">
+
                       New
+
                     </span>
 
                   )}
 
 
                   <span
+
                     className={`severity-tag ${normalizeSeverity(
                       incident.severity
                     )}`}
+
                   >
+
                     {incident.severity}
+
                   </span>
 
 
                   <p>
+
                     {incident.log.application}
+
                   </p>
 
 
                   <p>
+
                     {new Date(
                       incident.log.timestamp
                     ).toLocaleString()}
+
                   </p>
 
 
                   <div className="raw-error">
+
                     {incident.log.message}
+
                   </div>
 
 
                   <p>
+
                     {incident.status === "investigating"
 
                       ? "AI investigation queued or in progress..."
@@ -1003,6 +1280,7 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
                       ? "Investigation unavailable"
 
                       : "Waiting for investigation"}
+
                   </p>
 
 
@@ -1021,7 +1299,9 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
                         }
 
                       >
+
                         View investigation
+
                       </button>
 
 
@@ -1036,7 +1316,9 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
                           }
 
                         >
+
                           Mark as read
+
                         </button>
 
                       )}
@@ -1069,7 +1351,9 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
             })}
 
 
-            {/* Pagination */}
+            {/* ============================= */}
+            {/* PAGINATION                    */}
+            {/* ============================= */}
 
             {!hasSelectedIncident && (
 
@@ -1080,23 +1364,34 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
             )}
 
           </div>
+
         );
 
+
+      // ====================================
+      // DEFAULT PAGE
+      // ====================================
 
       default:
 
         return (
+
           <div className="placeholder-card">
 
             <h2>{activePage}</h2>
 
             <p>
+
               This page is under development.
+
             </p>
 
           </div>
+
         );
+
     }
+
   }
 
 
@@ -1105,6 +1400,7 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
   // ========================================
 
   return (
+
     <div className="app-layout">
 
       <Sidebar
@@ -1112,6 +1408,10 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
         activePage={activePage}
 
         setActivePage={navigate}
+        services={services}
+        applications={monitoringApps}
+        monitoringSettings={monitoringSettings}
+        onMonitoringChange={setMonitoringSettings}
 
         notificationCount={
           notifications.length
@@ -1131,31 +1431,90 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
           <div className="dashboard-account">
 
             <div className="dashboard-user">
+
               <strong>{user.fullName}</strong>
+
               <span>{user.email}</span>
+
             </div>
 
+
             <button
+
               className="dashboard-logout"
+
               onClick={onLogout}
+
               disabled={logoutPending}
+
             >
-              {logoutPending ? "Signing out..." : "Sign out"}
+
+              {logoutPending
+
+                ? "Signing out..."
+
+                : "Sign out"}
+
             </button>
 
           </div>
 
+
           {logoutError && (
-            <div className="auth-error" role="alert">
+
+            <div
+
+              className="auth-error"
+
+              role="alert"
+
+            >
+
               {logoutError}
+
             </div>
+
           )}
 
-          <h1>{activePage}</h1>
 
-          <p>
-            {descriptions[activePage]}
-          </p>
+          <div className="ll-page-heading">
+
+            <div>
+              <h1>{activePage}</h1>
+              <p>{descriptions[activePage]}</p>
+            </div>
+
+            {activePage === "Alerts" && (
+              <button
+                type="submit"
+                form="alerts-download-form"
+                className="ll-page-action"
+                disabled={!alertDownloadReady}
+              >
+                <Download size={17} />
+                Download report
+              </button>
+            )}
+
+            {activePage === "Live Activity" && (
+              <button
+                type="button"
+                className="ll-page-action"
+                onClick={() =>
+                  setLiveViewPaused(previous => !previous)
+                }
+              >
+                {liveViewPaused
+                  ? <PlayCircle size={18} />
+                  : <PauseCircle size={18} />}
+
+                {liveViewPaused
+                  ? "Resume live view"
+                  : "Pause live view"}
+              </button>
+            )}
+
+          </div>
 
         </header>
 
@@ -1169,43 +1528,74 @@ function Dashboard({ user, onLogout, logoutPending, logoutError }) {
       </main>
 
 
-      {/* Global real-time pop-ups */}
+      {/* ================================== */}
+      {/* GLOBAL REAL-TIME POP-UPS           */}
+      {/* ================================== */}
 
-      <div className="notification-container">
+      <>
+        {popupIds.length > 0 && alertsCollapsed && (
+          <button
+            className="alert-panel-launcher"
+            onClick={() => setAlertsCollapsed(false)}
+          >
+            Active alerts ({popupIds.length})
+          </button>
+        )}
 
-        {popupIds.map((id) => {
+        {popupIds.length > 0 && !alertsCollapsed && (
+          <aside className="alert-side-panel">
 
-          const incident =
-            liveIncidentMap.get(id);
+            <div className="alert-panel-header">
+              <div>
+                <strong>Active alerts</strong>
+                <span>{popupIds.length} notifications</span>
+              </div>
 
-          if (!incident) return null;
+              <button
+                className="secondary-button"
+                onClick={() => setAlertsCollapsed(true)}
+                aria-label="Minimize alert panel"
+              >
+                Minimize
+              </button>
+            </div>
 
-          return (
+            <div className="alert-panel-actions">
+              <button
+                className="secondary-button"
+                onClick={() => {
+                  allPopupIds.forEach(id => dismissNotification(id));
+                }}
+              >
+                Close All
+              </button>
+            </div>
 
-            <AlertPopup
+            <div className="alert-panel-list">
+              {popupIds.map(id => {
+                const incident = liveIncidentMap.get(id);
 
-              key={id}
+                if (!incident) return null;
 
-              incident={incident}
+                return (
+                  <AlertPopup
+                    key={id}
+                    incident={incident}
+                    onClose={() => dismissNotification(id)}
+                    onView={() => viewIncident(incident)}
+                  />
+                );
+              })}
+            </div>
 
-              onClose={() =>
-                dismissNotification(id)
-              }
-
-              onView={() =>
-                viewIncident(incident)
-              }
-
-            />
-
-          );
-
-        })}
-
-      </div>
+          </aside>
+        )}
+      </>
 
     </div>
+
   );
+
 }
 
 export default Dashboard;
