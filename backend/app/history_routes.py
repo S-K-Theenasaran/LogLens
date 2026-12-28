@@ -564,14 +564,17 @@ def get_error_patterns(
 
 @router.get("/sample-errors")
 def get_sample_errors(
+    application: str | None = None,
     db: Session = Depends(get_db),
     user = Depends(get_current_user)
 ):
 
+    from app.sample_learning import list_reference_services
+
     samples = []
 
     for index, message in enumerate(
-        ERROR_EXAMPLES,
+        ERROR_EXAMPLES if application is None else [],
         start=1
     ):
 
@@ -607,9 +610,10 @@ def get_sample_errors(
 
         })
 
-    samples = list_references(db) + samples
+    samples = list_references(db, application) + samples
 
     return {
+        "applications": list_reference_services(db, user),
         "canEdit": can_edit_references(user),
         "learningMode": "reference_matching",
         "total": len(samples),

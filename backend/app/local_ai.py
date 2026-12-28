@@ -104,6 +104,13 @@ ERROR_EXAMPLES = [
 
 ERROR_PATTERNS = [
 
+    (
+        r"\bopen\s+app://dd/error-dialog\b"
+        r"[^\r\n]*\bsource:\s*error-dialog-from-backend\b",
+        "Medium",
+        "Backend Error Dialog Opened"
+    ),
+
     # HTTP proxy request failures
     (
         r"\bHTTP\s+(?:CONNECT|GET|POST|PUT|PATCH|"

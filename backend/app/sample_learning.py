@@ -143,21 +143,55 @@ def serialize_reference(row):
     }
 
 
-def list_references(db):
 
-    rows = (
-        db.query(SampleError)
-        .order_by(
-            SampleError.created_at.desc(),
-            SampleError.id.desc()
+def list_references(db, application=None):
+
+    query = db.query(SampleError)
+
+    if application is not None:
+        query = query.filter(
+            SampleError.application_key
+            == application.strip().casefold()
         )
-        .all()
-    )
 
-    return [
-        serialize_reference(row)
-        for row in rows
+    rows = query.order_by(
+        SampleError.created_at.desc(),
+        SampleError.id.desc()
+    ).all()
+
+    return [serialize_reference(row) for row in rows]
+
+
+def list_reference_services(db, user):
+
+    from database.models import RegisteredApplication, Log
+
+    services = {}
+
+    sources = [
+        db.query(RegisteredApplication.name)
+        .filter(
+            RegisteredApplication.owner_id == user_value(user, "id")
+        )
+        .distinct().all(),
+
+        db.query(SampleError.application)
+        .distinct().all(),
+
+        db.query(Log.application)
+        .distinct().all()
     ]
+
+    for rows in sources:
+
+        for (name,) in rows:
+
+            name = str(name or "").strip()
+
+            if name:
+                services.setdefault(name.casefold(), name)
+
+    return sorted(services.values(), key=str.casefold)
 
 
 def save_references(batch, user, db):

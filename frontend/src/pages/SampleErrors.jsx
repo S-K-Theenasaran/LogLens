@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { FileText, Upload, Trash2 } from "lucide-react";
 
-import { getHistory } from "../hooks/usePagedHistory";
+
 
 import "./SampleErrors.css";
 
@@ -55,12 +55,13 @@ const rowStyle = {
 // BACKEND API
 // ========================================
 
-async function api(path, method, body) {
+async function api(path, method, body, signal) {
 
   const response = await fetch(
     `${API}/api/${path}`,
     {
       method,
+      signal,
 
       credentials: "include",
 
@@ -121,6 +122,7 @@ export default function SampleErrors() {
   const input = useRef(null);
 
   const [file, setFile] = useState(null);
+  const [fileInspection, setFileInspection] = useState(null);
 
   const [application, setApplication] =
     useState("");
@@ -133,6 +135,9 @@ export default function SampleErrors() {
 
   const [approved, setApproved] =
     useState(false);
+
+  const [selectedService, setSelectedService] = useState("");
+  const [services, setServices] = useState([]);
 
   const [samples, setSamples] =
     useState([]);
@@ -169,14 +174,16 @@ export default function SampleErrors() {
 
     try {
 
-      const result = await getHistory(
-        "sample-errors",
-        signal
-      );
+      const path = selectedService
+        ? `sample-errors?application=${encodeURIComponent(selectedService)}`
+        : "sample-errors";
+
+      const result = await api(path, "GET", undefined, signal);
 
       if (signal?.aborted) return;
 
       setSamples(result.items ?? []);
+      setServices(result.applications ?? []);
 
       setCanEdit(result.canEdit === true);
 
@@ -211,12 +218,32 @@ export default function SampleErrors() {
 
     return () => controller.abort();
 
-  }, []);
+  }, [selectedService]);
 
 
   // ========================================
   // FILE SELECTION
   // ========================================
+
+  function changeService(value) {
+
+    if (busy || value === selectedService) return;
+
+    if (
+      candidates.length &&
+      !window.confirm(
+        "Changing service will clear the current unsaved analysis. Continue?"
+      )
+    ) return;
+
+    setSelectedService(value);
+    setSamples([]);
+    setLoading(true);
+    setForm(old => ({ ...old, application: value }));
+    resetReview();
+    setError("");
+    setNotice("");
+  }
 
   function resetReview() {
 
@@ -232,6 +259,8 @@ export default function SampleErrors() {
   function clearFile() {
 
     setFile(null);
+    setFileInspection(null);
+    setApplication("");
 
     resetReview();
 
@@ -244,7 +273,7 @@ export default function SampleErrors() {
   }
 
 
-  function choose(selected) {
+  async function choose(selected) {
 
     if (!selected) return;
 
@@ -275,6 +304,36 @@ export default function SampleErrors() {
     }
 
     setFile(selected);
+    setBusy("Detecting services...");
+
+    try {
+
+      const result = await api(
+        "sample-errors/analyze",
+        "POST",
+        {
+          filename: selected.name,
+          content: await selected.text(),
+          previewOnly: true
+        }
+      );
+
+      setFileInspection(result);
+
+      if (!selectedService) {
+        setApplication(result.suggestedApplication || "");
+      }
+
+    } catch (err) {
+
+      setError(
+        "Automatic application detection failed: " + err.message
+      );
+
+    } finally {
+
+      setBusy("");
+    }
 
   }
 
@@ -308,7 +367,8 @@ export default function SampleErrors() {
 
           content: await file.text(),
 
-          application: application.trim()
+          application: selectedService || application.trim(),
+          serviceOnly: Boolean(selectedService)
         }
 
       );
@@ -390,6 +450,14 @@ export default function SampleErrors() {
 
 
     const examples = items.map(example);
+
+    if (
+      selectedService &&
+      examples.some(item => item.application !== selectedService)
+    ) {
+      setError("All references must belong to the selected service.");
+      return;
+    }
 
 
     const invalid = examples.some(item =>
@@ -521,7 +589,7 @@ export default function SampleErrors() {
 
       } else {
 
-        setForm({ ...emptyForm });
+        setForm({ ...emptyForm, application: selectedService });
 
       }
 
@@ -634,12 +702,75 @@ export default function SampleErrors() {
 
 
   // ========================================
+
+  const serviceChoices = [...new Set([
+    ...services,
+    ...(fileInspection?.detectedApplications || [])
+      .map(item => item.name),
+    ...(selectedService ? [selectedService] : [])
+  ])].sort((a, b) => a.localeCompare(b));
+
+  const grouped = new Map();
+
+  for (const item of visible) {
+
+    const name = String(item.application || "").trim();
+
+    const key = name
+      ? `service:${name.toLowerCase()}`
+      : "builtin";
+
+    if (!grouped.has(key)) {
+
+      grouped.set(key, {
+        key,
+        name: name || "General built-in examples",
+        items: []
+      });
+    }
+
+    grouped.get(key).items.push(item);
+  }
+
+  const groups = [...grouped.values()].sort(
+    (a, b) => Number(a.key === "builtin") - Number(b.key === "builtin")
+  );
+
   // USER INTERFACE
   // ========================================
 
   return (
 
     <div className="se-page">
+
+      <section className="se-card se-service-filter">
+
+        <label htmlFor="sample-service">
+          <strong>Service</strong>
+
+          <select
+            id="sample-service"
+            value={selectedService}
+            disabled={!!busy || loading}
+            onChange={event => changeService(event.target.value)}
+          >
+
+            <option value="">All services</option>
+
+            {serviceChoices.map(name => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+
+          </select>
+        </label>
+
+        <small>
+          {selectedService
+            ? "File analysis and new references use the selected service."
+            : "References are grouped by service."}
+        </small>
+
+      </section>
 
 
       {/* REFERENCE STATISTICS */}
@@ -854,13 +985,13 @@ export default function SampleErrors() {
       <div className="se-import-actions">
 
         <label>
-          Application (optional)
+          {selectedService ? "Selected application" : "Application (optional)"}
 
           <input
-            value={application}
+            value={selectedService || application}
             maxLength={255}
             placeholder="Automatically detected where possible"
-            disabled={!!busy}
+            disabled={!!busy || !!selectedService}
             onChange={event => {
               setApplication(event.target.value);
               resetReview();
@@ -878,6 +1009,41 @@ export default function SampleErrors() {
             ? "Analysing..."
             : "Analyse file"}
         </button>
+
+      </div>
+
+    )}
+
+    {busy === "Detecting services..." && (
+      <p className="se-file-detection" role="status">
+        Identifying services in the uploaded file...
+      </p>
+    )}
+
+    {fileInspection && (
+
+      <div className="se-file-detection">
+
+        {fileInspection.applicationSource === "detected" && (
+          <span>
+            Detected application: {fileInspection.suggestedApplication}
+          </span>
+        )}
+
+        {fileInspection.applicationSource === "filename" && (
+          <span>
+            No explicit application found.
+            Confirm or edit the suggested name from the filename.
+          </span>
+        )}
+
+        {fileInspection.applicationSource === "multiple" && (
+          <span>
+            {fileInspection.detectedApplicationCount} services detected.
+            Select a service above to analyse it separately,
+            or keep All services.
+          </span>
+        )}
 
       </div>
 
@@ -921,7 +1087,12 @@ export default function SampleErrors() {
 
         <section className="se-card">
 
-          <h3>Analysis results</h3>
+          <h3>
+      Analysis results
+      {analysis.selectedApplication
+        ? ` - ${analysis.selectedApplication}`
+        : ""}
+    </h3>
 
 
           <div className="se-body">
@@ -975,6 +1146,20 @@ export default function SampleErrors() {
 
               {analysis.skipped} skipped.
 
+              {!!analysis.continuationLines && (
+                <span>
+                  {" "}{analysis.continuationLines}
+                  {" "}metadata continuation lines grouped.
+                </span>
+              )}
+
+              {analysis.selectedApplication && (
+                <span>
+                  {" "}{analysis.excludedOtherServices || 0}
+                  {" "}records from other services excluded.
+                </span>
+              )}
+
               {" "}
 
               {analysis.candidatesOmitted || 0}
@@ -982,6 +1167,43 @@ export default function SampleErrors() {
 
             </p>
 
+
+            {analysis.levelCounts && (
+
+              <div className="se-level-breakdown">
+
+                <strong>Detected log levels</strong>
+
+                <div className="se-level-values">
+
+                  {Object.entries(analysis.levelCounts)
+                    .filter(([, count]) => count > 0)
+                    .map(([level, count]) => (
+                      <span key={level}>
+                        {level}: {count}
+                      </span>
+                    ))}
+
+                </div>
+
+                {analysis.levelCounts.Unspecified > 0 && (
+                  <small>
+                    These Docker records do not contain explicit
+                    severity labels. Their messages were examined
+                    by the local classifier.
+                  </small>
+                )}
+
+                {analysis.levelCounts.Unknown > 0 && (
+                  <small>
+                    Records without an explicit recognized level
+                    were still examined by the local classifier.
+                  </small>
+                )}
+
+              </div>
+
+            )}
 
             {analysis.uniqueCandidates === 0 ? (
 
@@ -1186,7 +1408,7 @@ export default function SampleErrors() {
 
                               maxLength={255}
 
-                              disabled={!!busy}
+                              disabled={!!busy || !!selectedService}
 
                               onChange={event =>
                                 update(
@@ -1378,7 +1600,7 @@ export default function SampleErrors() {
 
                   }[key]}
 
-                  disabled={!canEdit || !!busy}
+                  disabled={!canEdit || !!busy || (key === "application" && !!selectedService)}
 
                   value={form[key]}
 
@@ -1521,9 +1743,20 @@ export default function SampleErrors() {
 
             <tbody>
 
-              {visible.map(item => (
+              {groups.map(group => (
 
-                <tr key={item.id}>
+                <Fragment key={group.key}>
+
+                  <tr className="se-service-group">
+                    <td colSpan={5}>
+                      <strong>{group.name}</strong>
+                      <span>{group.items.length} references</span>
+                    </td>
+                  </tr>
+
+                  {group.items.map(item => (
+
+<tr key={item.id}>
 
                   <td>
 
@@ -1596,8 +1829,11 @@ export default function SampleErrors() {
 
                 </tr>
 
-              ))}
+                  ))}
 
+                </Fragment>
+
+              ))}
 
               {!visible.length && (
 
