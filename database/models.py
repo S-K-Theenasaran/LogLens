@@ -601,3 +601,41 @@ class SampleError(Base):
             name="ck_sample_error_severity"
         ),
     )
+
+
+# REGISTERED APPLICATIONS
+
+class RegisteredApplication(Base):
+
+    __tablename__ = "registered_applications"
+
+    id = Column(Integer, primary_key=True)
+
+    name = Column(String(150), nullable=False)
+
+    name_key = Column(
+        String(255), unique=True, nullable=False
+    )
+
+    owner_id = Column(
+        Integer,
+        ForeignKey("users.id"),
+        nullable=False,
+        index=True
+    )
+
+    key_digest = Column(
+        String(64), unique=True, nullable=True
+    )
+
+    key_prefix = Column(String(16), nullable=True)
+
+    created_at = Column(
+        String(40), default=utc_now, nullable=False
+    )
+
+    rotated_at = Column(String(40), nullable=True)
+
+    revoked_at = Column(String(40), nullable=True)
+
+    last_accepted_at = Column(String(40), nullable=True)

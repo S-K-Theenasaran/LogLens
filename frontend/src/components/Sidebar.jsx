@@ -1,3 +1,4 @@
+import { Plug as ApplicationPlug } from "lucide-react";
 import {
   Activity,
   Radio,
@@ -9,6 +10,7 @@ import {
 } from "lucide-react";
 
 const navigation = [
+  { name: "Connect Application", icon: ApplicationPlug },
   { name: "Live Activity", icon: Radio },
   { name: "Alerts", icon: Bell },
   { name: "Incidents", icon: Layers },

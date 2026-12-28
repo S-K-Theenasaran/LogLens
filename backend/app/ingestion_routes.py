@@ -1,3 +1,14 @@
+
+import asyncio
+import logging
+
+from database.connection import SessionLocal
+from database.models import RegisteredApplication, utc_now
+from sqlalchemy import update
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.application_routes import authenticate_application_key
+
 import os
 import secrets
 
@@ -53,32 +64,96 @@ api_key_header = APIKeyHeader(
 # API KEY AUTHENTICATION
 # ==========================================
 
+
 def verify_api_key(
-    api_key: str | None = Security(
-        api_key_header
-    )
+    api_key: str | None = Security(api_key_header)
 ):
+
+    if not api_key:
+
+        raise HTTPException(
+            401,
+            "Missing or invalid API key."
+        )
 
     expected_key = os.getenv("LOGLENS_API_KEY")
 
-    if not expected_key:
-
-        raise HTTPException(
-            status_code=503,
-            detail="Log ingestion is not configured."
-        )
+    legacy_enabled = os.getenv(
+        "LOGLENS_ALLOW_LEGACY_INGESTION",
+        "true"
+    ).lower() == "true"
 
     if (
-        not api_key
-        or not secrets.compare_digest(
+        legacy_enabled
+        and expected_key
+        and secrets.compare_digest(
             api_key.encode("utf-8"),
             expected_key.encode("utf-8")
         )
     ):
 
+        return (None, None)
+
+    with SessionLocal() as db:
+
+        application = authenticate_application_key(
+            db, api_key
+        )
+
+        if application is not None:
+
+            return (
+                application.id,
+                application.name
+            )
+
+    raise HTTPException(
+        401,
+        "Missing or invalid API key."
+    )
+
+
+def enforce_application(identity, logs):
+
+    application_id, application_name = identity
+
+    if application_id is None:
+        return
+
+    if any(
+        log.application != application_name
+        for log in logs
+    ):
+
         raise HTTPException(
-            status_code=401,
-            detail="Missing or invalid API key."
+            403,
+            "API key is not authorized for this application."
+        )
+
+
+def record_acceptance(application_id):
+
+    if application_id is None:
+        return
+
+    try:
+
+        with SessionLocal.begin() as db:
+
+            db.execute(
+                update(RegisteredApplication)
+                .where(
+                    RegisteredApplication.id == application_id
+                )
+                .values(
+                    last_accepted_at=utc_now()
+                )
+            )
+
+    except SQLAlchemyError:
+
+        logging.warning(
+            "Application acceptance timestamp update failed"
         )
 
 
@@ -261,11 +336,19 @@ async def submit_logs(logs):
 @router.post(
     "/ingest",
     status_code=202,
-    dependencies=[Security(verify_api_key)]
 )
-async def ingest_log(request: LogRequest):
+async def ingest_log(
+    request: LogRequest,
+    identity: tuple = Security(verify_api_key)
+):
+
+    enforce_application(identity, [request])
 
     log_ids = await submit_logs([request])
+
+    await asyncio.to_thread(
+        record_acceptance, identity[0]
+    )
 
     return {
 
@@ -287,14 +370,20 @@ async def ingest_log(request: LogRequest):
 @router.post(
     "/batch",
     status_code=202,
-    dependencies=[Security(verify_api_key)]
 )
 async def ingest_batch(
-    request: BatchLogRequest
+    request: BatchLogRequest,
+    identity: tuple = Security(verify_api_key)
 ):
+
+    enforce_application(identity, request.logs)
 
     log_ids = await submit_logs(
         request.logs
+    )
+
+    await asyncio.to_thread(
+        record_acceptance, identity[0]
     )
 
     return {

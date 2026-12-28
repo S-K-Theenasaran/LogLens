@@ -30,6 +30,11 @@ from app.local_ai import LocalErrorDetector
 from app.sample_learning import initialize_references
 from app.ai_investigator import AIInvestigator
 from app.rabbitmq_consumer import consume_logs
+
+from app.application_routes import (
+    router as application_router,
+    initialize_application_registry
+)
 from app.activity_monitor import monitor_activity
 
 from database.connection import SessionLocal
@@ -59,6 +64,10 @@ SESSION_CHECK_INTERVAL = 15
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+
+    await asyncio.to_thread(
+        initialize_application_registry
+    )
 
     reference_count = await asyncio.to_thread(
         initialize_references
@@ -171,6 +180,8 @@ app = FastAPI(
     description="Real-time log monitoring and AI investigation",
     lifespan=lifespan
 )
+
+app.include_router(application_router)
 
 
 # ==========================================

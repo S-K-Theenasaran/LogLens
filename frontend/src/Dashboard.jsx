@@ -1,4 +1,5 @@
-﻿import { useState, useEffect, useMemo } from "react";
+import ConnectApplication from "./pages/ConnectApplication";
+import { useState, useEffect, useMemo } from "react";
 import { Download, PauseCircle, PlayCircle } from "lucide-react";
 
 import IncidentReport from "./components/IncidentReport";
@@ -23,6 +24,7 @@ import "./styles/global.css";
 
 
 const descriptions = {
+  "Connect Application": "Register applications and manage log ingestion keys.",
   "Live Activity":
     "Incoming app logs are checked by the local analyser, then summarized by AI when an issue is found.",
 
@@ -766,6 +768,9 @@ function Dashboard({
   function renderPage() {
 
     switch (activePage) {
+      case "Connect Application":
+        return <ConnectApplication />;
+
 
 
       // ====================================
