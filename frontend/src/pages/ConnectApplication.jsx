@@ -41,6 +41,12 @@ export default function ConnectApplication() {
   const [name, setName] = useState("");
   const [selectedId, setSelectedId] = useState(null);
   const [issued, setIssued] = useState(null);
+  const [keyCopyStatus, setKeyCopyStatus] = useState("idle");
+
+  function updateIssued(value) {
+    setIssued(value);
+    setKeyCopyStatus("idle");
+  }
   const [showKey, setShowKey] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -141,7 +147,7 @@ export default function ConnectApplication() {
 
       updateApplication(data.application);
 
-      setIssued({
+      updateIssued({
         name: data.application.name,
         id: data.application.id,
         key: data.apiKey
@@ -177,7 +183,7 @@ export default function ConnectApplication() {
 
       updateApplication(data.application);
 
-      setIssued({
+      updateIssued({
         name: application.name,
         id: application.id,
         key: data.apiKey
@@ -212,7 +218,7 @@ export default function ConnectApplication() {
 
       updateApplication(data);
 
-      if (issued?.id === application.id) setIssued(null);
+      if (issued?.id === application.id) updateIssued(null);
 
       setNotice("Application key revoked.");
 
@@ -224,13 +230,34 @@ export default function ConnectApplication() {
   }
 
 
-  async function copy(value) {
+  async function copy(value, isKey = false) {
+
+    if (isKey) {
+      setKeyCopyStatus("copying");
+    }
 
     try {
+
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Clipboard unavailable");
+      }
+
       await navigator.clipboard.writeText(value);
-      setNotice("Copied to clipboard.");
+
+      if (isKey) {
+        setKeyCopyStatus("copied");
+      } else {
+        setNotice("Copied to clipboard.");
+      }
+
     } catch {
-      setError("Clipboard unavailable. Copy the value manually.");
+
+      if (isKey) {
+        setKeyCopyStatus("failed");
+      } else {
+        setError("Clipboard unavailable. Copy the value manually.");
+      }
+
     }
   }
 
@@ -306,17 +333,40 @@ export default function ConnectApplication() {
               {showKey ? "Hide" : "Show"}
             </button>
 
-            <button onClick={() => copy(issued.key)}>
-              <Copy size={15} /> Copy key
+            <button
+              type="button"
+              className="ca-key-copy-button"
+              disabled={keyCopyStatus === "copying"}
+              onClick={() => copy(issued.key, true)}
+            >
+              <Copy size={15} />
+              {keyCopyStatus === "copying"
+                ? "Copying..."
+                : keyCopyStatus === "copied"
+                  ? "Copy again"
+                  : "Copy key"}
             </button>
 
           </div>
 
+          {keyCopyStatus === "copied" && (
+            <p className="ca-key-copy-success" role="status">
+              API key copied successfully. You can copy it again.
+            </p>
+          )}
+
+          {keyCopyStatus === "failed" && (
+            <p className="ca-key-copy-error" role="alert">
+              Unable to copy automatically. Click Show and copy the key manually.
+            </p>
+          )}
+
           <button
+            type="button"
             className="ca-link"
-            onClick={() => setIssued(null)}
+            onClick={() => updateIssued(null)}
           >
-            I have saved the key
+            Dismiss saved key
           </button>
 
         </section>

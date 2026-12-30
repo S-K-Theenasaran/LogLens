@@ -242,3 +242,31 @@
     align-items: stretch;
   }
 }
+
+
+.ca-key-copy-success,
+.ca-key-copy-error {
+  margin: 8px 0;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.ca-key-copy-success {
+  color: #166534;
+}
+
+.ca-key-copy-error {
+  color: #b00020;
+}
+
+
+button.ca-key-copy-button {
+    background: #b00020;
+    color: #ffffff;
+    border-color: #b00020;
+}
+
+button.ca-key-copy-button:hover:not(:disabled) {
+    background: #8c0019;
+    border-color: #8c0019;
+}

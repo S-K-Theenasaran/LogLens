@@ -194,6 +194,21 @@ def create_application(
         db.commit()
     except IntegrityError:
         db.rollback()
+
+        existing = db.scalar(
+            select(RegisteredApplication.id).where(
+                RegisteredApplication.name_key
+                == request.name.casefold(),
+                RegisteredApplication.owner_id == user.id
+            )
+        )
+
+        if existing is not None:
+            raise HTTPException(
+                409,
+                "Application already registered"
+            )
+
         raise HTTPException(
             409,
             "Application could not be registered"
