@@ -6,7 +6,7 @@ import jwt
 
 from typing import Literal
 
-from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.dialects.postgresql import insert
 
 from database.models import UserPreference
 from dotenv import load_dotenv

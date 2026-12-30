@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 from sqlalchemy import update
 
-from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.dialects.postgresql import insert
 
 from sqlalchemy.orm import Session
 

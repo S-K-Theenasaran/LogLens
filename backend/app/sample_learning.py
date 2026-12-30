@@ -105,10 +105,6 @@ def initialize_references():
 
     global _references
 
-    # Create missing database tables without
-    # deleting or replacing existing data.
-    Base.metadata.create_all(bind=engine)
-
     with _lock:
 
         with SessionLocal() as db:

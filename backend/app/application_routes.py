@@ -47,10 +47,9 @@ def require_management_request(request: Request):
 
 def initialize_application_registry():
 
-    RegisteredApplication.__table__.create(
-        bind=engine,
-        checkfirst=True
-    )
+    from sqlalchemy import inspect
+    if not inspect(engine).has_table('registered_applications'):
+        raise RuntimeError('Run Alembic migrations first')
 
 
 def authorized_ids():

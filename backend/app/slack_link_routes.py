@@ -25,7 +25,7 @@ from sqlalchemy import (
     or_,
 )
 
-from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.dialects.postgresql import insert
 
 from sqlalchemy.exc import IntegrityError
 

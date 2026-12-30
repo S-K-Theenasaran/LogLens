@@ -11,6 +11,35 @@ from database.connection import engine
 logger = logging.getLogger("loglens.rotation")
 
 
+
+
+POSTGRES_REFERENCE_GUARD = """
+AND NOT EXISTS (
+    SELECT 1
+    FROM investigations
+    CROSS JOIN LATERAL jsonb_array_elements(
+        COALESCE(
+            NULLIF(
+                CAST(investigations.related_logs AS jsonb),
+                CAST('null' AS jsonb)
+            ),
+            CAST('[]' AS jsonb)
+        )
+    ) AS reference(value)
+    WHERE reference.value ->> 'logId'
+        = CAST(logs.id AS text)
+)
+"""
+
+POSTGRES_WINDOW_GUARD = """
+AND CAST(logs.received_at AS timestamptz)
+    >= CAST(error_log.received_at AS timestamptz)
+       - INTERVAL '6 minutes'
+AND CAST(logs.received_at AS timestamptz)
+    <= CAST(error_log.received_at AS timestamptz)
+"""
+
+
 def rotate_logs():
 
     local_now = datetime.now().astimezone()
@@ -41,7 +70,7 @@ def rotate_logs():
             text("""
                 SELECT COUNT(*)
                 FROM logs
-                WHERE is_error = 0
+                WHERE is_error IS FALSE
                 AND received_at < :cutoff
             """),
             {"cutoff": cutoff}
@@ -50,10 +79,10 @@ def rotate_logs():
         # Delete old normal logs while protecting
         # error records and investigation evidence.
         result = connection.execute(
-            text("""
+            text(f"""
                 DELETE FROM logs
 
-                WHERE is_error = 0
+                WHERE is_error IS FALSE
 
                 AND received_at < :cutoff
 
@@ -63,20 +92,7 @@ def rotate_logs():
                     WHERE incidents.log_id = logs.id
                 )
 
-                AND id NOT IN (
-                    SELECT json_extract(
-                        reference.value,
-                        '$.logId'
-                    )
-                    FROM investigations,
-                    json_each(
-                        investigations.related_logs
-                    ) AS reference
-                    WHERE json_extract(
-                        reference.value,
-                        '$.logId'
-                    ) IS NOT NULL
-                )
+                {POSTGRES_REFERENCE_GUARD}
 
                 AND NOT EXISTS (
                     SELECT 1
@@ -90,14 +106,7 @@ def rotate_logs():
 
                     AND error_log.application = logs.application
 
-                    AND julianday(logs.received_at)
-                        >= julianday(
-                            error_log.received_at,
-                            '-6 minutes'
-                        )
-
-                    AND julianday(logs.received_at)
-                        <= julianday(error_log.received_at)
+                    {POSTGRES_WINDOW_GUARD}
                 )
             """),
             {"cutoff": cutoff}
@@ -109,7 +118,7 @@ def rotate_logs():
             text("""
                 SELECT COUNT(*)
                 FROM logs
-                WHERE is_error = 0
+                WHERE is_error IS FALSE
             """)
         ).scalar_one()
 
@@ -117,7 +126,7 @@ def rotate_logs():
             text("""
                 SELECT COUNT(*)
                 FROM logs
-                WHERE is_error = 1
+                WHERE is_error IS TRUE
             """)
         ).scalar_one()
 

@@ -1,4 +1,5 @@
-﻿import asyncio
+from database.connection import epoch_seconds, epoch_bucket
+import asyncio
 import logging
 
 from datetime import datetime, timezone
@@ -8,10 +9,10 @@ from sqlalchemy import (
     select, case, func, cast, delete
 )
 
-from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.dialects.postgresql import insert
 
 from database.connection import SessionLocal, engine
-from database.models import Log
+from database.models import Log, ACTIVITY_WINDOWS as WINDOWS
 
 from app.activity_anomaly import (
     analyse_application,
@@ -35,18 +36,6 @@ COUNTS = (
 )
 
 
-WINDOWS = Table(
-    "activity_windows",
-    MetaData(),
-
-    Column("application", String(255), primary_key=True),
-    Column("window_start", Integer, primary_key=True),
-
-    *[
-        Column(name, Integer, nullable=False)
-        for name in COUNTS
-    ]
-)
 
 
 snapshot = {
@@ -67,12 +56,9 @@ def iso_time(value):
 
 def read_completed_windows(db, start, end):
 
-    epoch = cast(
-        func.strftime("%s", Log.received_at),
-        Integer
-    )
+    epoch = epoch_seconds(Log.received_at)
 
-    bucket = epoch - epoch % STEP
+    bucket = epoch_bucket(epoch, STEP)
 
     level = func.upper(func.trim(Log.level))
 
@@ -269,11 +255,6 @@ async def monitor_activity():
 
             if not initialized:
 
-                await asyncio.to_thread(
-                    WINDOWS.create,
-                    bind=engine,
-                    checkfirst=True
-                )
 
                 initialized = True
 

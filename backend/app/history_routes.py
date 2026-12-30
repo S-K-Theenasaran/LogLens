@@ -1,3 +1,4 @@
+from database.connection import epoch_seconds, epoch_bucket
 from app.activity_monitor import get_activity_snapshot
 from app.local_ai import ERROR_EXAMPLES,ERROR_PATTERNS
 from math import ceil
@@ -737,15 +738,9 @@ def get_alert_activity(
     minimum_rank = ALERT_SENSITIVITY[sensitivity]
 
     # Group logs according to arrival time.
-    epoch = cast(
-        func.strftime("%s", Log.received_at),
-        Integer,
-    )
+    epoch = epoch_seconds(Log.received_at)
 
-    bucket = cast(
-        epoch / step,
-        Integer,
-    ) * step
+    bucket = epoch_bucket(epoch, step)
 
     severity_rank = case(
         {

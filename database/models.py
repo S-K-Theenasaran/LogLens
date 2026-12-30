@@ -639,3 +639,22 @@ class RegisteredApplication(Base):
     revoked_at = Column(String(40), nullable=True)
 
     last_accepted_at = Column(String(40), nullable=True)
+
+# Statistical activity windows
+
+from sqlalchemy import Table
+
+ACTIVITY_WINDOWS = Table(
+    "activity_windows",
+    Base.metadata,
+
+    Column("application", String(255), primary_key=True),
+    Column("window_start", Integer, primary_key=True),
+
+    Column("total_logs", Integer, nullable=False),
+    Column("info_count", Integer, nullable=False),
+    Column("warning_count", Integer, nullable=False),
+    Column("error_count", Integer, nullable=False),
+    Column("critical_count", Integer, nullable=False),
+    Column("debug_count", Integer, nullable=False)
+)

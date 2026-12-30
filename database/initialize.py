@@ -1,24 +1,18 @@
-from sqlalchemy import inspect
+from pathlib import Path
 
-from database.connection import Base, engine, DATABASE_PATH
-from database import models
+from alembic import command
+from alembic.config import Config
 
 
 def initialize_database():
 
-    Base.metadata.create_all(bind=engine)
+    root = Path(__file__).resolve().parents[1]
 
-    inspector = inspect(engine)
+    config = Config(str(root / "alembic.ini"))
 
-    tables = inspector.get_table_names()
+    command.upgrade(config, "head")
 
-    print("LogLens database initialized successfully!")
-    print(f"Database location: {DATABASE_PATH}")
-
-    print("\nAvailable tables:")
-
-    for table in tables:
-        print(f" - {table}")
+    print("LogLens migrations completed successfully")
 
 
 if __name__ == "__main__":

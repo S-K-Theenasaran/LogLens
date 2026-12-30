@@ -1,5 +1,21 @@
 services:
 
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Required}
+      POSTGRES_USER: ${POSTGRES_USER:?Required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Required}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "loglens", "-d", "loglens"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+
   rabbitmq:
     image: rabbitmq:4-management
     restart: unless-stopped
@@ -24,11 +40,11 @@ services:
       - .env.staging
     environment:
       RABBITMQ_URL: amqp://loglens:${RABBITMQ_PASSWORD}@rabbitmq:5672/
-      LOGLENS_DATABASE_PATH: /app/data/loglens.db
+      DATABASE_URL: ${DATABASE_URL:?Required}
       AUTH_COOKIE_SECURE: "false"
-    volumes:
-      - loglens_data:/app/data
     depends_on:
+      postgres:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
     healthcheck:
@@ -45,10 +61,10 @@ services:
     env_file:
       - .env.staging
     environment:
-      LOGLENS_DATABASE_PATH: /app/data/loglens.db
-    volumes:
-      - loglens_data:/app/data
+      DATABASE_URL: ${DATABASE_URL:?Required}
     depends_on:
+      postgres:
+        condition: service_healthy
       backend:
         condition: service_healthy
 
@@ -67,5 +83,6 @@ services:
         condition: service_healthy
 
 volumes:
-  loglens_data:
   rabbitmq_data:
+  postgres_data:
+    name: ${COMPOSE_PROJECT_NAME:-loglens-staging}_postgres_data_alpine
