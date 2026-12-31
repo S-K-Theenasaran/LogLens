@@ -1,24 +1,44 @@
-.venv/
-__pycache__/
-*.pyc
-.env
-data/*
-!data/.gitkeep
-*.db
-*.sqlite
-*.sqlite3
-.streamlit/secrets.toml
-
-node_modules/
-# API secrets
+# Environment variables and secrets
 .env
 .env.*
 !.env.example
-# Temporary application backups
-app.py.bak
-app_backup.py
 
-# Database backups
-data/backups/
-src/loglens/agents/knowledge_base.py.bak
-*.bak
+# Python virtual environments
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Databases and backups
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Node.js dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+
+# Runtime logs
+*.log
+
+# IDE settings
+.vscode/
+.idea/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+.env.staging
+
+/frontend/build-error.txt
+/https_test.json

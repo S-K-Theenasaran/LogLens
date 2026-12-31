@@ -1,0 +1,209 @@
+﻿.ir-report {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.ir-overview-grid {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 14px;
+}
+
+.ir-summary-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.ir-section {
+  min-width: 0;
+  padding: 16px;
+  background: #f8f7f5;
+  border: 1px solid #e1dfdc;
+  border-radius: 4px;
+}
+
+.ir-section h4 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  margin: 14px 0 8px;
+}
+
+.ir-section h4:first-child {
+  margin-top: 0;
+}
+
+.ir-section p {
+  font-size: 13px;
+  line-height: 1.7;
+  color: #444;
+  overflow-wrap: anywhere;
+}
+
+.ir-section small {
+  color: #777;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.ir-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.ir-section-heading h4 {
+  margin: 0;
+}
+
+.ir-section-label {
+  margin: -16px -16px 16px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #dedede;
+  background: #eeece9;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 4px 4px 0 0;
+}
+
+.ir-application {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 0;
+  border-bottom: 1px solid #e5e5e5;
+  font-size: 12px;
+}
+
+.ir-application svg {
+  color: #a40018;
+}
+
+.ir-application strong {
+  overflow-wrap: anywhere;
+}
+
+.ir-timeline {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.ir-timeline-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  position: relative;
+  padding: 12px 8px;
+  border-left: 1px solid #ddd;
+  margin-left: 5px;
+}
+
+.ir-timeline-dot {
+  position: absolute;
+  left: -4px;
+  top: 17px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #a40018;
+}
+
+.ir-timeline-item > div {
+  padding-left: 10px;
+  min-width: 0;
+}
+
+.ir-timeline-item strong {
+  display: block;
+  font-size: 12px;
+  margin-top: 5px;
+}
+
+.ir-timeline-item p {
+  margin: 4px 0;
+  font-size: 12px;
+}
+
+.ir-solutions {
+  padding-left: 20px;
+}
+
+.ir-solutions li {
+  margin-bottom: 12px;
+  padding-left: 5px;
+  line-height: 1.7;
+}
+
+.ir-command {
+  padding: 12px;
+  background: #272727;
+  color: #f0f0f0;
+  border-radius: 4px;
+  font-family: Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: auto;
+}
+
+.ir-related-log {
+  padding: 14px;
+  margin-top: 12px;
+  border: 1px solid #dedede;
+  border-radius: 4px;
+  background: white;
+}
+
+.ir-related-log .related-log-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+  margin-bottom: 10px;
+  color: #777;
+}
+
+.ir-log-id {
+  display: block;
+  margin: 8px 0;
+}
+
+.ir-count {
+  font-size: 11px;
+  color: #777;
+}
+
+.ir-report button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ir-status {
+  padding: 16px;
+  background: #f2f1ef;
+  border: 1px solid #dedede;
+  border-radius: 4px;
+  font-size: 13px;
+  color: #666;
+}
+
+.ir-uncertainty {
+  background: #fff9eb;
+  border-color: #e8d7ad;
+}
+
+@media (max-width: 1100px) {
+  .ir-overview-grid,
+  .ir-summary-grid {
+    grid-template-columns: 1fr;
+  }
+}

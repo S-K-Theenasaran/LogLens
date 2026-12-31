@@ -1,0 +1,268 @@
+.la-analysis-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 16px;
+}
+
+.la-layer-details {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  background: #f2f1ef;
+  padding: 14px;
+  margin-top: 14px;
+  border-radius: 4px;
+}
+
+.la-layer-details small,
+.la-ai-description small {
+  display: block;
+  color: #666;
+  font-size: 11px;
+  margin-bottom: 5px;
+}
+
+.la-layer-details strong,
+.la-ai-description strong {
+  font-size: 13px;
+}
+
+.la-card-heading,
+.la-api-status,
+.la-table-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.la-ai-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.la-ai-description {
+  margin: 10px 0;
+}
+
+.la-ai-description strong {
+  display: block;
+  padding: 10px;
+  background: #f8f7f5;
+  border: 1px solid #dedede;
+  border-radius: 4px;
+}
+
+.la-api-status {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid #dedede;
+  font-size: 12px;
+}
+
+.la-badge {
+  display: inline-flex;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.la-badge.online {
+  background: #def5e6;
+  color: #18794e;
+}
+
+.la-badge.low {
+  background: #e3effa;
+  color: #176a9c;
+}
+
+.la-badge.medium {
+  background: #fff1cf;
+  color: #946200;
+}
+
+.la-badge.high {
+  background: #fce3e3;
+  color: #a40018;
+}
+
+.la-badge.critical {
+  background: #fbd5d8;
+  color: #a40018;
+}
+
+.la-badge.neutral,
+.la-badge.unknown {
+  background: #ecebea;
+  color: #666;
+}
+
+.la-stat-description {
+  font-size: 11px;
+  color: #777;
+  margin-top: 8px;
+}
+
+.la-monitoring-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.la-table-card {
+  min-width: 0;
+  background: white;
+  border: 1px solid #dedede;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.la-table-heading {
+  padding: 14px;
+  background: #f2f1ef;
+  border-bottom: 1px solid #dedede;
+}
+
+.la-table-heading h3 {
+  font-size: 15px;
+  margin: 0;
+}
+
+.la-live-label,
+.la-blue-text {
+  font-size: 11px;
+  color: #08789b;
+}
+
+.la-live-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.la-table-scroll {
+  max-height: 440px;
+  overflow: auto;
+}
+
+.la-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.la-table th {
+  padding: 12px;
+  background: #f5f4f2;
+  text-align: left;
+  text-transform: uppercase;
+  font-size: 10px;
+  color: #666;
+  position: sticky;
+  top: 0;
+}
+
+.la-table td {
+  padding: 12px;
+  border-bottom: 1px solid #eee;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.la-table tbody tr:hover {
+  background: #faf9f7;
+}
+
+.la-table-footer {
+  padding: 12px;
+  font-size: 11px;
+  color: #777;
+}
+
+.la-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.la-error-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.la-log-message {
+  color: #666;
+  font-size: 12px;
+}
+
+.la-log-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 7px;
+}
+
+.la-log-meta small {
+  font-size: 11px;
+  color: #777;
+}
+
+.la-details-heading {
+  padding: 14px;
+  background: #f2f1ef;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.la-details-heading span {
+  float: right;
+  font-size: 11px;
+  color: #777;
+}
+
+@media (max-width: 1050px) {
+  .la-analysis-grid,
+  .la-monitoring-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .la-layer-details {
+    grid-template-columns: 1fr;
+  }
+}
+
+
+.la-window-status {
+  margin-top: 8px;
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.la-window-status.neutral {
+  color: #777;
+}
+
+.la-window-status.normal {
+  color: #18794e;
+}
+
+.la-window-status.unusual {
+  background: #fff1cf;
+  color: #946200;
+  padding: 7px 9px;
+  border-radius: 4px;
+}
+
+.la-window-status.unusual strong {
+  display: block;
+  margin-bottom: 3px;
+}

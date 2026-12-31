@@ -1,0 +1,171 @@
+﻿@import "./LiveActivity.css";
+
+.ep-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.ep-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.ep-card {
+  min-width: 0;
+  border: 1px solid #dedede;
+  border-radius: 4px;
+  background: white;
+  overflow: hidden;
+}
+
+.ep-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px;
+  background: #f2f1ef;
+  border-bottom: 1px solid #dedede;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ep-card-body {
+  padding: 16px;
+}
+
+.ep-card-body h3 {
+  font-size: 15px;
+  margin: 12px 0 8px;
+  overflow-wrap: anywhere;
+}
+
+.ep-card-body p {
+  font-size: 13px;
+  color: #555;
+  line-height: 1.6;
+}
+
+.ep-card-body small {
+  display: block;
+  color: #777;
+  font-size: 11px;
+  margin-top: 8px;
+}
+
+.ep-badge {
+  display: inline-flex;
+  padding: 5px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ep-badge.normal {
+  background: #e2f3e7;
+  color: #18794e;
+}
+
+.ep-badge.neutral {
+  background: #ecebea;
+  color: #666;
+}
+
+.ep-badge.warning {
+  background: #fff1cf;
+  color: #946200;
+}
+
+.ep-badge.unusual {
+  background: #fce3e3;
+  color: #a40018;
+}
+
+.ep-table-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 16px;
+  background: #f2f1ef;
+  border-bottom: 1px solid #dedede;
+}
+
+.ep-table-heading h3 {
+  margin: 0 0 5px;
+  font-size: 15px;
+}
+
+.ep-table-heading small {
+  font-size: 11px;
+  color: #777;
+}
+
+.ep-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ep-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: white;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  padding: 8px 10px;
+  color: #777;
+}
+
+.ep-search input {
+  border: none;
+  background: transparent;
+  outline: none;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.ep-search:focus-within {
+  outline: 2px solid #08789b;
+}
+
+.ep-controls select {
+  border: 1px solid #ddd;
+  background: white;
+  padding: 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  color: #444;
+}
+
+.ep-controls button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ep-table td {
+  vertical-align: middle;
+}
+
+.ep-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px;
+  border-top: 1px solid #dedede;
+  font-size: 12px;
+  color: #666;
+}
+
+@media (max-width: 1050px) {
+  .ep-overview-grid {
+    grid-template-columns: 1fr;
+  }
+}

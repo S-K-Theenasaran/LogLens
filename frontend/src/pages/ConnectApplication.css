@@ -1,0 +1,272 @@
+.ca-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.ca-card {
+  background: #fff;
+  border: 1px solid #dedede;
+  border-radius: 4px;
+  padding: 20px;
+  min-width: 0;
+}
+
+.ca-card h2 {
+  margin: 0 0 14px;
+  font-size: 19px;
+}
+
+.ca-card h3 {
+  font-size: 15px;
+}
+
+.ca-form {
+  display: grid;
+  gap: 8px;
+}
+
+.ca-form-row,
+.ca-heading,
+.ca-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ca-heading {
+  justify-content: space-between;
+  margin-bottom: 15px;
+}
+
+.ca-heading h2 {
+  margin: 0;
+}
+
+.ca-page input {
+  flex: 1;
+  min-width: 160px;
+  padding: 11px;
+  border: 1px solid #d6d6d6;
+  border-radius: 4px;
+  background: #fff;
+  color: #222;
+  font: inherit;
+}
+
+.ca-page button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 12px;
+  background: #fff;
+  border: 1px solid #d6d6d6;
+  border-radius: 4px;
+  color: #222;
+  cursor: pointer;
+}
+
+.ca-page button.ca-primary {
+  background: #a40018;
+  border-color: #a40018;
+  color: white;
+}
+
+.ca-page button.ca-danger {
+  color: #a40018;
+}
+
+.ca-page button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+.ca-page .ca-link {
+  border: none;
+  color: #08789b;
+  padding-left: 0;
+  margin-top: 10px;
+}
+
+.ca-table-scroll {
+  overflow-x: auto;
+}
+
+.ca-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.ca-table th {
+  background: #f2f1ef;
+  color: #555;
+  text-align: left;
+}
+
+.ca-table th,
+.ca-table td {
+  padding: 13px;
+  border-bottom: 1px solid #e8e8e8;
+}
+
+.ca-badge {
+  display: inline-block;
+  padding: 5px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ca-badge.active,
+.ca-notice {
+  color: #18794e;
+  background: #e4f5e9;
+}
+
+.ca-badge.revoked,
+.ca-error {
+  color: #a40018;
+  background: #fceaea;
+}
+
+.ca-error,
+.ca-notice {
+  padding: 12px;
+  border-radius: 4px;
+}
+
+.ca-key-card {
+  border-color: #d5aa52;
+  background: #fffdf7;
+}
+
+.ca-code {
+  background: #242424;
+  color: #f4f4f4;
+  border-radius: 4px;
+  padding: 16px;
+  overflow: auto;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.ca-muted {
+  color: #666;
+  font-size: 12px;
+}
+
+.ca-page ol {
+  line-height: 1.8;
+  padding-left: 22px;
+}
+
+@media (max-width: 600px) {
+  .ca-form-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
+.ca-card {
+  container-type: inline-size;
+  container-name: connection-panel;
+}
+
+@container connection-panel (max-width: 820px) {
+
+  .ca-table {
+    display: block;
+  }
+
+  .ca-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .ca-table tbody {
+    display: grid;
+    gap: 12px;
+  }
+
+  .ca-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    padding: 12px;
+    border: 1px solid #dedede;
+    border-radius: 4px;
+  }
+
+  .ca-table td {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding: 9px;
+    border: none;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .ca-table td::before {
+    content: attr(data-label);
+    color: #666;
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .ca-table td:first-child,
+  .ca-table td:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .ca-actions {
+    flex-wrap: wrap;
+  }
+}
+
+@container connection-panel (max-width: 420px) {
+
+  .ca-table tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ca-form-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+
+.ca-key-copy-success,
+.ca-key-copy-error {
+  margin: 8px 0;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.ca-key-copy-success {
+  color: #166534;
+}
+
+.ca-key-copy-error {
+  color: #b00020;
+}
+
+
+button.ca-key-copy-button {
+    background: #b00020;
+    color: #ffffff;
+    border-color: #b00020;
+}
+
+button.ca-key-copy-button:hover:not(:disabled) {
+    background: #8c0019;
+    border-color: #8c0019;
+}

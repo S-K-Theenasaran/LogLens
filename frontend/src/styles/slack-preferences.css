@@ -1,0 +1,254 @@
+.slack-preferences {
+  border: 1px solid rgba(128, 128, 128, 0.22);
+  border-radius: 14px;
+  padding: 22px;
+  margin-bottom: 20px;
+  background: rgba(128, 128, 128, 0.035);
+}
+
+.slack-preferences-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.slack-preferences h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.slack-preferences p {
+  margin: 5px 0;
+  font-size: 13px;
+  opacity: 0.75;
+  line-height: 1.6;
+}
+
+.slack-account-section,
+.slack-delivery-toggle,
+.slack-preferences-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 18px 0;
+  border-top: 1px solid rgba(128, 128, 128, 0.18);
+}
+
+.slack-account-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.slack-connected-icon {
+  color: #22c55e;
+}
+
+.slack-link-form {
+  padding: 18px;
+  border: 1px solid rgba(128, 128, 128, 0.2);
+  border-radius: 10px;
+  margin: 8px 0 20px;
+}
+
+.slack-link-form label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.slack-link-form input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  background: transparent;
+  color: inherit;
+  outline: none;
+  font: inherit;
+}
+
+.slack-link-form input:focus {
+  border-color: #6366f1;
+}
+
+.slack-link-form .primary-button {
+  margin-top: 10px;
+}
+
+.slack-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.slack-severity-section {
+  padding: 18px 0;
+  border-top: 1px solid rgba(128, 128, 128, 0.18);
+}
+
+.slack-severity-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 15px;
+}
+
+.slack-severity-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.slack-severity-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 13px;
+  border-radius: 9px;
+  border: 1px solid rgba(128, 128, 128, 0.25);
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.slack-severity-option.critical.selected {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: #ef4444;
+  color: #ef4444;
+}
+
+.slack-severity-option.high.selected {
+  background: rgba(249, 115, 22, 0.12);
+  border-color: #f97316;
+  color: #f97316;
+}
+
+.slack-severity-option.medium.selected {
+  background: rgba(234, 179, 8, 0.12);
+  border-color: #ca8a04;
+  color: #ca8a04;
+}
+
+.slack-severity-option.low.selected {
+  background: rgba(59, 130, 246, 0.12);
+  border-color: #3b82f6;
+  color: #3b82f6;
+}
+
+.slack-switch {
+  position: relative;
+  width: 46px;
+  height: 26px;
+  flex-shrink: 0;
+}
+
+.slack-switch input {
+  opacity: 0;
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+
+.slack-slider {
+  position: absolute;
+  inset: 0;
+  border-radius: 30px;
+  background: #64748b;
+  pointer-events: none;
+  transition: background 0.2s;
+}
+
+.slack-slider::before {
+  content: "";
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  top: 3px;
+  left: 3px;
+  border-radius: 50%;
+  background: white;
+  transition: transform 0.2s;
+}
+
+.slack-switch input:checked + .slack-slider {
+  background: #16a34a;
+}
+
+.slack-switch input:checked + .slack-slider::before {
+  transform: translateX(20px);
+}
+
+.slack-switch input:focus-visible + .slack-slider {
+  outline: 2px solid #6366f1;
+  outline-offset: 3px;
+}
+
+.slack-switch input:disabled + .slack-slider {
+  opacity: 0.45;
+}
+
+.slack-disconnect-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #ef4444;
+  background: transparent;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  padding: 9px 12px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.slack-message {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+
+.slack-error {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.slack-success {
+  color: #16a34a;
+  background: rgba(34, 197, 94, 0.1);
+}
+
+.slack-preferences-footer {
+  padding-bottom: 0;
+}
+
+.slack-preferences button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (max-width: 700px) {
+  .slack-severity-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .slack-preferences {
+    padding: 15px;
+  }
+}
