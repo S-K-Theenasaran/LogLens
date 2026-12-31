@@ -1,4 +1,4 @@
-﻿.alerts-page {
+.alerts-page {
   display: flex;
   flex-direction: column;
   gap: 24px;
@@ -414,4 +414,29 @@
   .ap-graph-card {
     padding: 14px;
   }
+}
+
+
+.ap-pagination {
+  padding: 14px 16px;
+  border-top: 1px solid #dedede;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: #666;
+}
+
+.ap-pagination-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ap-pagination-buttons button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }

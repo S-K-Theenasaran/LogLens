@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   TrendingUp,
@@ -62,6 +62,7 @@ export default function Alerts({
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [flaggedPage, setFlaggedPage] = useState(1);
   const [selected, setSelected] = useState(null);
   const [opening, setOpening] = useState(false);
 
@@ -238,6 +239,27 @@ export default function Alerts({
 
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+
+
+  const flaggedPageSize = 10;
+
+  const flaggedTotalPages = Math.max(
+    1,
+    Math.ceil(matching.length / flaggedPageSize)
+  );
+
+  const currentFlaggedPage = Math.min(
+    flaggedPage,
+    flaggedTotalPages
+  );
+
+  const flaggedStart =
+    (currentFlaggedPage - 1) * flaggedPageSize;
+
+  const visiblePeriods = matching.slice(
+    flaggedStart,
+    flaggedStart + flaggedPageSize
+  );
 
   return (
     <div className="alerts-page">
@@ -461,7 +483,10 @@ export default function Alerts({
             <Search size={16} />
             <input
               value={search}
-              onChange={event => setSearch(event.target.value)}
+              onChange={event => {
+                setSearch(event.target.value);
+                setFlaggedPage(1);
+              }}
               placeholder="Search by app or issue..."
             />
           </div>
@@ -486,7 +511,7 @@ export default function Alerts({
                 </tr>
               )}
 
-              {matching.map(period => (
+              {visiblePeriods.map(period => (
                 <tr key={period.start}>
 
                   <td className="ap-time-cell">{periodTime(period)}</td>
@@ -528,6 +553,56 @@ export default function Alerts({
             </tbody>
           </table>
         </div>
+      
+        <div className="ap-pagination">
+
+          <span>
+            Showing {matching.length ? flaggedStart + 1 : 0}
+            {" - "}
+            {Math.min(
+              flaggedStart + flaggedPageSize,
+              matching.length
+            )} of {matching.length} periods
+          </span>
+
+          <div className="ap-pagination-buttons">
+
+            <button
+              className="secondary-button"
+              disabled={currentFlaggedPage === 1}
+              onClick={() => setFlaggedPage(1)}
+            >
+              First
+            </button>
+
+            <button
+              className="secondary-button"
+              disabled={currentFlaggedPage === 1}
+              onClick={() =>
+                setFlaggedPage(currentFlaggedPage - 1)
+              }
+            >
+              Previous
+            </button>
+
+            <span>
+              Page {currentFlaggedPage} of {flaggedTotalPages}
+            </span>
+
+            <button
+              className="secondary-button"
+              disabled={currentFlaggedPage >= flaggedTotalPages}
+              onClick={() =>
+                setFlaggedPage(currentFlaggedPage + 1)
+              }
+            >
+              Next
+            </button>
+
+          </div>
+
+        </div>
+
       </section>
 
     </div>
