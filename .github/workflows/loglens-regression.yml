@@ -1,0 +1,99 @@
+﻿name: LogLens V2 Regression
+
+on:
+  push:
+    branches:
+      - feature/loglens-improvements
+  pull_request:
+    branches:
+      - feature/loglens-improvements
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: loglens_ci
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: loglens_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U loglens_ci -d loglens_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      rabbitmq:
+        image: rabbitmq:4-management
+        env:
+          RABBITMQ_DEFAULT_USER: loglens_ci
+          RABBITMQ_DEFAULT_PASS: ci-only-password
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-retries 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build backend
+        run: docker build -f backend/Dockerfile -t loglens-ci .
+
+      - name: Run regression suites
+        env:
+          DATABASE_URL: postgresql+psycopg://loglens_ci:ci-only-password@127.0.0.1:5432/loglens_ci
+          RABBITMQ_URL: amqp://loglens_ci:ci-only-password@127.0.0.1:5672/
+          JWT_SECRET_KEY: ci-only-signing-key-not-for-production
+          SLACK_LINK_SECRET: ci-only-link-secret-not-for-production
+          AUTH_COOKIE_SECURE: "false"
+          GROQ_ALLOW_LOGS: "false"
+          SLACK_ENABLED: "false"
+          LOGLENS_ALLOW_LEGACY_INGESTION: "false"
+        run: |
+          set -euo pipefail
+
+          for test in \
+            verify_activity_anomaly.py \
+            verify_ingestion_privacy.py \
+            verify_external_privacy.py \
+            verify_slack_privacy.py \
+            verify_ai_failure.py \
+            verify_database_failure.py \
+            verify_slack_reliability.py \
+            verify_publisher.py \
+            verify_diagnostic_guidance.py \
+            verify_customer_isolation.py
+          do
+            echo "Running $test"
+
+            docker run --rm -i --network host \
+              -e DATABASE_URL \
+              -e RABBITMQ_URL \
+              -e JWT_SECRET_KEY \
+              -e SLACK_LINK_SECRET \
+              -e AUTH_COOKIE_SECURE \
+              -e GROQ_ALLOW_LOGS \
+              -e SLACK_ENABLED \
+              -e LOGLENS_ALLOW_LEGACY_INGESTION \
+              loglens-ci python - < "tests/$test"
+          done
+
+      - name: Build frontend
+        run: |
+          docker build -f frontend/Dockerfile \
+            --build-arg VITE_API_URL=/ \
+            -t loglens-frontend-ci .
