@@ -333,7 +333,17 @@ async def submit_logs(logs, application_id):
                     error.accepted_ids,
 
                 "uncertainLogId":
-                    error.uncertain_id
+                    error.uncertain_id,
+
+                "uncertainLogIds": error.uncertain_ids,
+                "acceptedIndexes": error.accepted_indexes,
+                "uncertainIndexes": error.uncertain_indexes,
+                "unattemptedIndexes": error.unattempted_indexes,
+
+                "uncertainLogIds": error.uncertain_ids,
+                "acceptedIndexes": error.accepted_indexes,
+                "uncertainIndexes": error.uncertain_indexes,
+                "unattemptedIndexes": error.unattempted_indexes
 
             }
 

@@ -261,17 +261,17 @@ async def consume_logs(services, detector, investigator):
                                 result["detectionMethod"]
                             )
 
-                            # Retrieve actual related logs.
-                            related_logs = find_related_logs(
-                                log,
-                                recent_logs
-                            )
-
                             # Create an incident if an error
                             # has been detected.
                             incident = None
 
                             if result["isError"]:
+
+                                # Search evidence only for detected errors.
+                                related_logs = find_related_logs(
+                                    log,
+                                    recent_logs
+                                )
 
                                 incident = {
                                     "id": f"incident-{log['id']}",

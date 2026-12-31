@@ -1,6 +1,7 @@
 import time
 
 from sqlalchemy import select, or_, update
+from sqlalchemy.dialects.postgresql import insert
 
 from database.connection import SessionLocal
 
@@ -36,17 +37,11 @@ def save_log(log, incident=None):
 
     with SessionLocal.begin() as db:
 
-        existing_log = db.get(
-            Log,
-            log["id"]
-        )
-
-        if existing_log is not None:
-            return False
-
         owner_id = log.get("ownerId")
-        db.add(
-            Log(
+
+        inserted_id = db.execute(
+            insert(Log)
+            .values(
                 id=log["id"],
                 timestamp=log["timestamp"],
                 received_at=log["receivedAt"],
@@ -60,9 +55,12 @@ def save_log(log, incident=None):
                 severity=log.get("severity"),
                 detection_method=log.get("detectionMethod"),
             )
-        )
-        db.flush()
+            .on_conflict_do_nothing(index_elements=[Log.id])
+            .returning(Log.id)
+        ).scalar_one_or_none()
 
+        if inserted_id is None:
+            return False
 
         # Normal logs do not require notifications.
 
