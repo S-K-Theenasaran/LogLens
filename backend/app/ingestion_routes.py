@@ -95,18 +95,23 @@ def verify_api_key(
 
         return (None, None)
 
-    with SessionLocal() as db:
+    try:
+        with SessionLocal() as db:
 
-        application = authenticate_application_key(
-            db, api_key
-        )
-
-        if application is not None:
-
-            return (
-                application.id,
-                application.name
+            application = authenticate_application_key(
+                db, api_key
             )
+
+            if application is not None:
+
+                return (
+                    application.id,
+                    application.name
+                )
+
+    except SQLAlchemyError:
+        logging.warning("Application authentication database unavailable")
+        raise HTTPException(503, "Log ingestion temporarily unavailable") from None
 
     raise HTTPException(
         401,
