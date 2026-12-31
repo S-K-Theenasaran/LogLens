@@ -12,6 +12,7 @@ from uuid import uuid4
 import aio_pika
 
 from app.event_stream import event_stream
+from app.privacy import sanitize_text
 from database.repository import save_log, resolve_log_owner
 
 
@@ -86,6 +87,28 @@ def parse_message(payload, message_id=None):
     ):
         raise ValueError("Invalid registered application identity")
 
+    # Defense in depth for direct broker messages.
+    safe_raw_log = sanitize_text(
+        raw_log,
+        redact_network_addresses=False
+    )
+
+    if not isinstance(application, str) or len(application) > 255:
+        raise ValueError("Invalid application name")
+
+    level = str(level).upper()
+
+    if level not in {
+        "INFO", "DEBUG", "WARN", "WARNING",
+        "ERROR", "CRITICAL", "FATAL", "UNKNOWN"
+    }:
+        level = "UNKNOWN"
+
+    timestamp = sanitize_text(
+        timestamp,
+        redact_network_addresses=False
+    )
+
     return {
         "registeredApplicationId": application_id,
         "id": message_id or str(uuid4()),
@@ -93,8 +116,8 @@ def parse_message(payload, message_id=None):
         "receivedAt": received_at,
         "application": application,
         "level": str(level).upper(),
-        "message": raw_log,
-        "rawLog": raw_log,
+        "message": safe_raw_log,
+        "rawLog": safe_raw_log,
         "isError": None
     }
 
@@ -215,7 +238,7 @@ async def consume_logs(services, detector, investigator):
 
                             logger.warning(
                                 "Invalid log message: %s",
-                                error
+                                type(error).__name__
                             )
 
                             await message.reject(

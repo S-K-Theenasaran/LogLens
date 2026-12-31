@@ -2,6 +2,7 @@ import os
 import time
 import secrets
 import logging
+import re
 
 from pathlib import Path
 
@@ -457,45 +458,40 @@ def update_delivery(
 
 def build_message(delivery):
 
-    severity = delivery["severity"]
+    severity = str(delivery.get("severity") or "").lower()
 
-    icon = SEVERITY_ICONS.get(
-        severity,
-        ":warning:",
-    )
+    if severity not in SEVERITY_ICONS:
+        severity = "unknown"
 
-    investigation_status = {
+    title = delivery.get("title")
 
-        "investigating":
-            "Investigation queued or in progress",
+    if not isinstance(title, str) or title not in SAFE_TITLES:
+        title = "Application error detected"
 
-        "completed":
-            "Investigation completed",
+    incident_id = str(delivery.get("incident_id") or "")
 
-        "failed":
-            "Investigation unavailable",
+    if not re.fullmatch(
+        r"incident-[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}",
+        incident_id
+    ):
+        incident_id = "Unavailable"
 
-    }.get(
-        delivery["incident_status"],
-        "Investigation pending",
-    )
+    status = {
+        "investigating": "Investigation queued or in progress",
+        "completed": "Investigation completed",
+        "failed": "Investigation unavailable",
+    }.get(delivery.get("incident_status"), "Investigation pending")
 
+    icon = SEVERITY_ICONS.get(severity, ":warning:")
 
     return (
-
         f"{icon} *LogLens Error Alert*\n\n"
-
         f"*Severity:* {severity.upper()}\n"
-
-        f"*Problem:* {delivery['title']}\n"
-
-        f"*Status:* {investigation_status}\n"
-
-        f"*Incident ID:* `{delivery['incident_id']}`\n\n"
-
+        f"*Problem:* {title}\n"
+        f"*Status:* {status}\n"
+        f"*Incident ID:* `{incident_id}`\n\n"
         "Open LogLens to review the original logs, "
         "technical findings and recommended solutions."
-
     )
 
 

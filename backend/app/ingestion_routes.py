@@ -1,5 +1,6 @@
 
 import asyncio
+from app.privacy import sanitize_text
 import logging
 
 from database.connection import SessionLocal
@@ -260,6 +261,11 @@ class BatchLogRequest(BaseModel):
 
 def build_payload(log, application_id):
 
+    safe_message = sanitize_text(
+        log.message,
+        redact_network_addresses=False
+    )
+
     timestamp = log.timestamp.isoformat()
 
     raw_timestamp = log.timestamp.strftime(
@@ -270,7 +276,7 @@ def build_payload(log, application_id):
         f"{raw_timestamp} "
         f"{log.level} "
         f"[{log.application}] "
-        f"{log.message}"
+        f"{safe_message}"
     )
 
     return {

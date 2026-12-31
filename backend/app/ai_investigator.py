@@ -15,6 +15,7 @@ from groq import AsyncGroq, RateLimitError
 from pydantic import BaseModel
 
 from app.event_stream import event_stream
+from app.privacy import sanitize_text
 
 from database.repository import (
     save_investigation,
@@ -262,77 +263,12 @@ class InvestigationRateLimited(Exception):
 # SENSITIVE DATA FILTERING
 # ==========================================
 
-def sanitize_text(value):
-
-    text = str(value or "")
-
-    # Email addresses.
-    text = re.sub(
-        r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b",
-        "[REDACTED_EMAIL]",
-        text
-    )
-
-    # IPv4 addresses.
-    text = re.sub(
-        r"\b(?:\d{1,3}\.){3}\d{1,3}\b",
-        "[REDACTED_IP]",
-        text
-    )
-
-    # IPv6 addresses.
-    def mask_ipv6(match):
-
-        candidate = match.group(0)
-
-        try:
-
-            address = ipaddress.ip_address(candidate)
-
-            if address.version == 6:
-                return "[REDACTED_IP]"
-
-        except ValueError:
-            pass
-
-        return candidate
-
-    text = re.sub(
-        r"(?<![\w:])[0-9a-fA-F:]{3,}(?![\w:])",
-        mask_ipv6,
-        text
-    )
-
-    # Bearer tokens.
-    text = re.sub(
-        r"(?i)Bearer\s+\S+",
-        "Bearer [REDACTED]",
-        text
-    )
-
-    # JWT tokens.
-    text = re.sub(
-        r"\beyJ[\w-]+\.[\w-]+\.[\w-]+\b",
-        "[REDACTED_TOKEN]",
-        text
-    )
-
-    # Common credentials.
-    text = re.sub(
-        r"""(?i)\b(password|passwd|token|secret|api[_-]?key|authorization)\b\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)""",
-        r"\1=[REDACTED]",
-        text
-    )
-
-    return text
-
-
 def prepare_log(log, max_length=2500):
 
     return {
-        "id": str(log["id"]),
+        "id": sanitize_text(log["id"]),
 
-        "timestamp": log.get("timestamp"),
+        "timestamp": sanitize_text(log.get("timestamp")),
 
         "application": sanitize_text(
             log.get("application")
@@ -351,6 +287,21 @@ def prepare_log(log, max_length=2500):
 # ==========================================
 # AI INVESTIGATION ENGINE
 # ==========================================
+
+def scoped_related_logs(trigger, related_logs):
+    owner_id = trigger.get("ownerId")
+    application_id = trigger.get("registeredApplicationId")
+
+    if not owner_id or not application_id:
+        return []
+
+    return [
+        log for log in related_logs
+        if log.get("ownerId") == owner_id
+        and log.get("registeredApplicationId") == application_id
+        and log.get("application") == trigger.get("application")
+    ]
+
 
 class AIInvestigator:
 
@@ -547,14 +498,21 @@ class AIInvestigator:
 
     async def request_report(self, incident, related_logs):
 
+        trigger = incident["log"]
+
+        if not trigger.get("ownerId") or not trigger.get("registeredApplicationId"):
+            raise PermissionError("Unverified customer application")
+
+        related_logs = scoped_related_logs(trigger, related_logs)
+
         context = {
-            "incidentId": incident["id"],
+            "incidentId": sanitize_text(incident["id"]),
 
             "initialTitle": sanitize_text(
                 incident["title"]
             ),
 
-            "severity": incident["severity"],
+            "severity": sanitize_text(incident["severity"]),
 
             "triggeringLog": prepare_log(
                 incident["log"],
@@ -736,6 +694,8 @@ class AIInvestigator:
 
 
     async def investigate(self, incident, related_logs):
+
+        related_logs = scoped_related_logs(incident["log"], related_logs)
 
         incident_id = incident["id"]
 
