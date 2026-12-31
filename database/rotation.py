@@ -105,6 +105,8 @@ def rotate_logs():
                     WHERE pending.status = 'investigating'
 
                     AND error_log.application = logs.application
+                    AND error_log.owner_id IS NOT DISTINCT FROM logs.owner_id
+                    AND error_log.registered_application_id IS NOT DISTINCT FROM logs.registered_application_id
 
                     {POSTGRES_WINDOW_GUARD}
                 )

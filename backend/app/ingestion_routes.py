@@ -80,7 +80,7 @@ def verify_api_key(
 
     legacy_enabled = os.getenv(
         "LOGLENS_ALLOW_LEGACY_INGESTION",
-        "true"
+        "false"
     ).lower() == "true"
 
     if (
@@ -258,7 +258,7 @@ class BatchLogRequest(BaseModel):
 # BUILD CONSUMER-COMPATIBLE MESSAGE
 # ==========================================
 
-def build_payload(log):
+def build_payload(log, application_id):
 
     timestamp = log.timestamp.isoformat()
 
@@ -276,7 +276,7 @@ def build_payload(log):
     return {
 
         "raw_log": raw_log,
-
+        "registered_application_id": application_id,
         "application": log.application,
 
         "level": log.level,
@@ -290,10 +290,10 @@ def build_payload(log):
 # PUBLISH AND HANDLE FAILURES
 # ==========================================
 
-async def submit_logs(logs):
+async def submit_logs(logs, application_id):
 
     payloads = [
-        build_payload(log)
+        build_payload(log, application_id)
         for log in logs
     ]
 
@@ -344,7 +344,7 @@ async def ingest_log(
 
     enforce_application(identity, [request])
 
-    log_ids = await submit_logs([request])
+    log_ids = await submit_logs([request], identity[0])
 
     await asyncio.to_thread(
         record_acceptance, identity[0]
@@ -379,7 +379,7 @@ async def ingest_batch(
     enforce_application(identity, request.logs)
 
     log_ids = await submit_logs(
-        request.logs
+        request.logs, identity[0]
     )
 
     await asyncio.to_thread(

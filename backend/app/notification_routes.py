@@ -7,6 +7,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.user_routes import get_current_user
+from app.customer_scope import owned_incidents
 
 from database.connection import get_db
 from database.models import User, Notification, Incident
@@ -64,6 +65,7 @@ def get_unread_notifications(
 
         .where(
             Notification.user_id == user.id,
+            owned_incidents(user.id),
             Notification.is_read.is_(False)
         )
 
@@ -123,7 +125,9 @@ def mark_notification_as_read(
         .where(
 
             Notification.user_id == user.id,
-
+            Notification.incident_id.in_(
+                select(Incident.id).where(owned_incidents(user.id))
+            ),
             Notification.incident_id ==
                 request.incidentId,
 
@@ -187,7 +191,9 @@ def mark_notifications_as_read(
         .where(
 
             Notification.user_id == user.id,
-
+            Notification.incident_id.in_(
+                select(Incident.id).where(owned_incidents(user.id))
+            ),
             Notification.incident_id.in_(
                 incident_ids
             ),

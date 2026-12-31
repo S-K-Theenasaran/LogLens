@@ -12,7 +12,7 @@ from uuid import uuid4
 import aio_pika
 
 from app.event_stream import event_stream
-from database.repository import save_log
+from database.repository import save_log, resolve_log_owner
 
 
 logger = logging.getLogger("loglens.rabbitmq")
@@ -80,7 +80,14 @@ def parse_message(payload, message_id=None):
         or "Unknown application"
     )
 
+    application_id = payload.get("registered_application_id")
+    if application_id is not None and (
+        type(application_id) is not int or application_id <= 0
+    ):
+        raise ValueError("Invalid registered application identity")
+
     return {
+        "registeredApplicationId": application_id,
         "id": message_id or str(uuid4()),
         "timestamp": timestamp,
         "receivedAt": received_at,
@@ -96,8 +103,10 @@ def find_related_logs(log, recent_logs):
     current_time = time.monotonic()
 
     application = log["application"]
+    owner_id = log.get("ownerId")
+    application_id = log.get("registeredApplicationId")
 
-    if application == "Unknown application":
+    if owner_id is None or application_id is None or application == "Unknown application":
         return []
 
     related = []
@@ -108,7 +117,11 @@ def find_related_logs(log, recent_logs):
         if current_time - received_time > 300:
             break
 
-        if previous["application"] != application:
+        if (
+            previous.get("ownerId") != owner_id
+            or previous.get("registeredApplicationId") != application_id
+            or previous["application"] != application
+        ):
             continue
 
         if previous["id"] == log["id"]:
@@ -188,6 +201,11 @@ async def consume_logs(services, detector, investigator):
                                 payload,
                                 message.message_id
                             )
+                            log["ownerId"] = await asyncio.to_thread(
+                                resolve_log_owner,
+                                log["registeredApplicationId"],
+                                log["application"],
+                            )
 
                         except (
                             ValueError,
@@ -243,11 +261,15 @@ async def consume_logs(services, detector, investigator):
 
                             # Permanently save the log,
                             # incident and user notifications.
-                            await asyncio.to_thread(
+                            saved = await asyncio.to_thread(
                                 save_log,
                                 log,
                                 incident
                             )
+                            if not saved or log["ownerId"] is None:
+                                # Duplicate or unassigned legacy log: no customer
+                                # events, notifications or external investigation.
+                                continue
 
                             # Retain recent logs in memory.
                             recent_logs.append(
@@ -257,13 +279,14 @@ async def consume_logs(services, detector, investigator):
                             # Publish the captured log.
                             await event_stream.publish(
                                 "log.received",
-                                log
+                                log,
+                                owner_id=log["ownerId"],
                             )
 
                             logger.info(
                                 "LOG SAVED | %s | %s",
                                 log["level"],
-                                log["message"]
+                                log["id"]
                             )
 
                             # Normal logs need no investigation.
@@ -273,7 +296,8 @@ async def consume_logs(services, detector, investigator):
                             # Notify React before contacting Groq.
                             await event_stream.publish(
                                 "error.detected",
-                                incident
+                                incident,
+                                owner_id=log["ownerId"],
                             )
 
                             logger.warning(

@@ -418,7 +418,7 @@ class AIInvestigator:
             )
 
 
-    async def publish_failure(self, incident_id, reason):
+    async def publish_failure(self, incident_id, reason, *, owner_id):
 
         try:
 
@@ -444,7 +444,8 @@ class AIInvestigator:
             {
                 "id": incident_id,
                 "reason": reason
-            }
+            },
+            owner_id=owner_id,
         )
 
 
@@ -454,7 +455,8 @@ class AIInvestigator:
 
             await self.publish_failure(
                 incident["id"],
-                "AI investigation is not configured"
+                "AI investigation is not configured",
+                owner_id=incident["log"].get("ownerId"),
             )
 
             return
@@ -463,7 +465,8 @@ class AIInvestigator:
 
             await self.publish_failure(
                 incident["id"],
-                "Investigation queue is full"
+                "Investigation queue is full",
+                owner_id=incident["log"].get("ownerId"),
             )
 
             return
@@ -766,7 +769,8 @@ class AIInvestigator:
 
             await self.publish_failure(
                 incident_id,
-                "AI returned an invalid investigation report"
+                "AI returned an invalid investigation report",
+                owner_id=incident["log"].get("ownerId"),
             )
 
             return
@@ -784,7 +788,8 @@ class AIInvestigator:
 
             await self.publish_failure(
                 incident_id,
-                str(error)
+                str(error),
+                owner_id=incident["log"].get("ownerId"),
             )
 
             return
@@ -803,7 +808,8 @@ class AIInvestigator:
 
             await self.publish_failure(
                 incident_id,
-                "AI request failed or timed out"
+                "AI request failed or timed out",
+                owner_id=incident["log"].get("ownerId"),
             )
 
             return
@@ -894,7 +900,8 @@ class AIInvestigator:
 
             await self.publish_failure(
                 incident_id,
-                "AI returned an invalid investigation report"
+                "AI returned an invalid investigation report",
+                owner_id=incident["log"].get("ownerId"),
             )
 
             return
@@ -926,7 +933,8 @@ class AIInvestigator:
 
             await self.publish_failure(
                 incident_id,
-                "Unable to save investigation report"
+                "Unable to save investigation report",
+                owner_id=incident["log"].get("ownerId"),
             )
 
             return
@@ -940,7 +948,8 @@ class AIInvestigator:
             {
                 "id": incident_id,
                 "report": report
-            }
+            },
+            owner_id=incident["log"].get("ownerId"),
         )
 
         logger.info(

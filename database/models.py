@@ -9,7 +9,9 @@ from sqlalchemy import (
     ForeignKey,
     JSON,
     Index,
-    UniqueConstraint
+    UniqueConstraint,
+    ForeignKeyConstraint,
+    CheckConstraint,
 )
 
 from database.connection import Base
@@ -64,7 +66,11 @@ class Log(Base):
     )
 
     application = Column(String(255), nullable=False)
-
+    # Verified at ingestion; NULL denotes unassigned legacy records.
+    registered_application_id = Column(
+        Integer, nullable=True
+    )
+    owner_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     level = Column(String(20), nullable=False)
 
     message = Column(Text, nullable=False)
@@ -82,6 +88,17 @@ class Log(Base):
             "ix_logs_application_received_at",
             "application",
             "received_at"
+        ),
+        Index("ix_logs_owner_received_at", "owner_id", "received_at"),
+        ForeignKeyConstraint(
+            ["registered_application_id", "owner_id"],
+            ["registered_applications.id", "registered_applications.owner_id"],
+            name="fk_logs_registered_application_owner",
+        ),
+        CheckConstraint(
+            "(registered_application_id IS NULL AND owner_id IS NULL) OR "
+            "(registered_application_id IS NOT NULL AND owner_id IS NOT NULL)",
+            name="ck_logs_verified_ownership",
         ),
     )
 
@@ -592,9 +609,10 @@ class SampleError(Base):
 
     __table_args__ = (
         UniqueConstraint(
+            "created_by",
             "application_key",
             "normalized_message",
-            name="uq_sample_error_message"
+            name="uq_sample_error_owner_message"
         ),
         CheckConstraint(
             "severity IN ('Low', 'Medium', 'High', 'Critical')",
@@ -614,9 +632,12 @@ class RegisteredApplication(Base):
     name = Column(String(150), nullable=False)
 
     name_key = Column(
-        String(255), unique=True, nullable=False
+        String(255), nullable=False
     )
-
+    __table_args__ = (
+        UniqueConstraint("owner_id", "name_key", name="uq_registered_app_owner_name"),
+        UniqueConstraint("id", "owner_id", name="uq_registered_application_id_owner"),
+    )
     owner_id = Column(
         Integer,
         ForeignKey("users.id"),
@@ -657,4 +678,21 @@ ACTIVITY_WINDOWS = Table(
     Column("error_count", Integer, nullable=False),
     Column("critical_count", Integer, nullable=False),
     Column("debug_count", Integer, nullable=False)
+)
+
+
+# Customer-scoped statistical windows. Keep the original table for historical
+# records with ambiguous provenance; never use it for customer monitoring.
+TENANT_ACTIVITY_WINDOWS = Table(
+    "tenant_activity_windows",
+    Base.metadata,
+    Column("owner_id", Integer, ForeignKey("users.id"), primary_key=True),
+    Column("application", String(255), primary_key=True),
+    Column("window_start", Integer, primary_key=True),
+    Column("total_logs", Integer, nullable=False),
+    Column("info_count", Integer, nullable=False),
+    Column("warning_count", Integer, nullable=False),
+    Column("error_count", Integer, nullable=False),
+    Column("critical_count", Integer, nullable=False),
+    Column("debug_count", Integer, nullable=False),
 )

@@ -12,7 +12,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert
 
 from database.connection import SessionLocal, engine
-from database.models import Log, ACTIVITY_WINDOWS as WINDOWS
+from database.models import Log, TENANT_ACTIVITY_WINDOWS as WINDOWS
 
 from app.activity_anomaly import (
     analyse_application,
@@ -63,6 +63,7 @@ def read_completed_windows(db, start, end):
     level = func.upper(func.trim(Log.level))
 
     query = select(
+        Log.owner_id.label("owner_id"),
         Log.application.label("application"),
 
         bucket.label("window_start"),
@@ -95,6 +96,7 @@ def read_completed_windows(db, start, end):
 
     ).where(
 
+        Log.owner_id.is_not(None),
         Log.received_at >= iso_time(start),
 
         Log.received_at < iso_time(end),
@@ -106,6 +108,7 @@ def read_completed_windows(db, start, end):
         bucket < end,
 
     ).group_by(
+        Log.owner_id,
         Log.application,
         bucket
     )
@@ -125,6 +128,7 @@ def store_windows(db, rows):
 
     statement = statement.on_conflict_do_update(
         index_elements=[
+            "owner_id",
             "application",
             "window_start"
         ],
@@ -193,6 +197,7 @@ def refresh_activity(start, end):
             history = db.execute(
                 select(WINDOWS).where(
 
+                    WINDOWS.c.owner_id == current["owner_id"],
                     WINDOWS.c.application
                     == current["application"],
 
@@ -206,14 +211,15 @@ def refresh_activity(start, end):
 
             datasets.append((
                 [model_input(row) for row in history],
-                model_input(current)
+                model_input(current),
+                current["owner_id"],
             ))
 
     # Perform ML calculations outside database sessions.
 
     results = [
-        analyse_application(history, current)
-        for history, current in datasets
+        {**analyse_application(history, current), "ownerId": owner_id}
+        for history, current, owner_id in datasets
     ]
 
     return {
@@ -227,17 +233,17 @@ def refresh_activity(start, end):
     }
 
 
-def get_activity_snapshot(application=None):
+def get_activity_snapshot(application=None, *, user_id):
 
+    if user_id is None:
+        raise ValueError("Customer identity is required")
     result = snapshot.copy()
-
-    if application:
-
-        result["results"] = [
-            item
-            for item in result["results"]
-            if item["application"] == application
-        ]
+    result["results"] = [
+        {key: value for key, value in item.items() if key != "ownerId"}
+        for item in result["results"]
+        if item.get("ownerId") == user_id
+        and (not application or item["application"] == application)
+    ]
 
     return result
 

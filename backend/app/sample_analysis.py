@@ -503,7 +503,7 @@ def inspect_file_services(request, records):
     }
 
 
-def analyse_file(request):
+def analyse_file(request, owner_id=None):
 
     records = read_records(request)
 
@@ -571,6 +571,7 @@ def analyse_file(request):
         level = log_level(log)
         level_counts[level] = level_counts.get(level, 0) + 1
 
+        log["ownerId"] = owner_id
         result = detector.classify(log)
 
         if not result["isError"]:

@@ -402,9 +402,9 @@ class LocalErrorDetector:
 
         learned = match_reference(
             application,
-            clean_message
+            clean_message,
+            log.get("ownerId"),
         )
-
         if learned is not None:
 
             return detection_result(

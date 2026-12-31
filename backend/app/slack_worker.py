@@ -23,6 +23,7 @@ from database.connection import SessionLocal
 from database.models import (
     User,
     Incident,
+    Log,
     SlackPreference,
     SlackDelivery,
 )
@@ -373,6 +374,9 @@ def get_delivery(delivery_id, lease_token, team_id):
         )
 
         if incident is None:
+            return None
+        log = db.get(Log, incident.log_id)
+        if log is None or log.owner_id is None or log.owner_id != delivery.user_id:
             return None
 
 

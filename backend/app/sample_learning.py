@@ -91,6 +91,7 @@ def build_snapshot(rows):
 
     return {
         (
+            row.created_by,
             row.application_key,
             row.normalized_message
         ): {
@@ -116,10 +117,11 @@ def initialize_references():
     return len(_references)
 
 
-def match_reference(application, clean_message):
-
+def match_reference(application, clean_message, owner_id=None):
+    if owner_id is None:
+        return None
     return _references.get(
-        reference_key(application, clean_message)
+        (owner_id, *reference_key(application, clean_message))
     )
 
 
@@ -140,9 +142,10 @@ def serialize_reference(row):
 
 
 
-def list_references(db, application=None):
-
-    query = db.query(SampleError)
+def list_references(db, user, application=None):
+    query = db.query(SampleError).filter(
+        SampleError.created_by == user_value(user, "id")
+    )
 
     if application is not None:
         query = query.filter(
@@ -172,9 +175,10 @@ def list_reference_services(db, user):
         .distinct().all(),
 
         db.query(SampleError.application)
+        .filter(SampleError.created_by == user_value(user, "id"))
         .distinct().all(),
-
         db.query(Log.application)
+        .filter(Log.owner_id == user_value(user, "id"))
         .distinct().all()
     ]
 
@@ -245,8 +249,9 @@ def save_references(batch, user, db):
 
         try:
 
-            rows = db.query(SampleError).all()
-
+            rows = db.query(SampleError).filter(
+                SampleError.created_by == user_id
+            ).all()
             existing = {
                 (
                     row.application_key,
@@ -327,7 +332,7 @@ def save_references(batch, user, db):
             db.flush()
 
             snapshot = build_snapshot(
-                existing.values()
+                db.query(SampleError).all()
             )
 
             db.commit()
@@ -339,7 +344,9 @@ def save_references(batch, user, db):
             return {
                 "added": added,
                 "duplicates": duplicates,
-                "activeReferences": len(_references),
+                "activeReferences": sum(
+                    key[0] == user_value(user, "id") for key in _references
+                ),
                 "learningMode": "reference_matching"
             }
 
@@ -366,7 +373,7 @@ def delete_reference(reference_id, user, db):
 
             row = db.get(SampleError, reference_id)
 
-            if row is None:
+            if row is None or row.created_by != user_value(user, "id"):
                 raise HTTPException(
                     status_code=404,
                     detail="Learned reference not found."
@@ -385,7 +392,9 @@ def delete_reference(reference_id, user, db):
 
             return {
                 "removed": True,
-                "activeReferences": len(_references)
+                "activeReferences": sum(
+                    key[0] == user_value(user, "id") for key in _references
+                )
             }
 
         except Exception:

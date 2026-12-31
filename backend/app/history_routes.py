@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from database.connection import get_db
 from database.models import Log, Incident, Investigation
 from app.user_routes import get_current_user
+from app.customer_scope import owned_logs, owned_incidents
 
 from app.sample_learning import (
     ReferenceBatch,
@@ -194,7 +195,8 @@ def get_logs(
 
     severity: str | None = Query(None),
 
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user = Depends(get_current_user),
 
 ):
 
@@ -203,7 +205,7 @@ def get_logs(
     ).isoformat()
 
     condition = filter_logs(
-        Log.received_at <= snapshot,
+        (Log.received_at <= snapshot) & owned_logs(user.id),
         severity
     )
 
@@ -248,11 +250,12 @@ def get_log(
 
     log_id: str,
 
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user = Depends(get_current_user),
 
 ):
 
-    log = db.get(Log, log_id)
+    log = db.scalar(select(Log).where(Log.id == log_id, owned_logs(user.id)))
 
     if log is None:
 
@@ -281,7 +284,8 @@ def get_incidents(
 
     severity: str | None = Query(None),
 
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user = Depends(get_current_user),
 
 ):
 
@@ -290,7 +294,7 @@ def get_incidents(
     ).isoformat()
 
     condition = filter_incidents(
-        Incident.created_at <= snapshot,
+        (Incident.created_at <= snapshot) & owned_incidents(user.id),
         severity
     )
 
@@ -365,17 +369,18 @@ def get_dashboard_summary(
 
     severity: str | None = Query(None),
 
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user = Depends(get_current_user),
 
 ):
 
     log_condition = filter_logs(
-        Log.id.is_not(None),
+        owned_logs(user.id),
         severity
     )
 
     incident_condition = filter_incidents(
-        Incident.id.is_not(None),
+        owned_incidents(user.id),
         severity
     )
 
@@ -439,7 +444,8 @@ def get_error_patterns(
 
     severity: str | None = Query(None),
 
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user = Depends(get_current_user),
 
 ):
 
@@ -448,7 +454,7 @@ def get_error_patterns(
     ).isoformat()
 
     condition = filter_incidents(
-        Incident.created_at <= snapshot,
+        (Incident.created_at <= snapshot) & owned_incidents(user.id),
         severity
     )
 
@@ -611,7 +617,7 @@ def get_sample_errors(
 
         })
 
-    samples = list_references(db, application) + samples
+    samples = list_references(db, user, application) + samples
 
     return {
         "applications": list_reference_services(db, user),
@@ -672,7 +678,7 @@ def analyse_sample_file(
             detail="Reference editing is restricted."
         )
 
-    return analyse_file(request)
+    return analyse_file(request, owner_id=user.id)
 
 
 # ==================================================
@@ -704,6 +710,7 @@ def get_alert_activity(
     sensitivity: str = Query("balanced"),
     severity: str | None = Query(None),
     db: Session = Depends(get_db),
+    user = Depends(get_current_user),
 ):
 
     if interval not in (1, 5, 15):
@@ -756,6 +763,7 @@ def get_alert_activity(
     )
 
     log_condition = and_(
+        owned_logs(user.id),
         Log.received_at >= window_start,
         Log.received_at <= window_end,
     )
@@ -767,7 +775,7 @@ def get_alert_activity(
         )
 
     incident_condition = filter_incidents(
-        Incident.id.is_not(None),
+        owned_incidents(user.id),
         severity,
     )
 
@@ -991,6 +999,7 @@ def get_alert_activity(
 
     applications = db.scalars(
         select(Log.application)
+        .where(owned_logs(user.id))
         .distinct()
         .order_by(Log.application)
     ).all()
@@ -1071,6 +1080,7 @@ def get_alert_activity(
 def get_incident_detail(
     incident_id: str,
     db: Session = Depends(get_db),
+    user = Depends(get_current_user),
 ):
 
     row = db.execute(
@@ -1084,7 +1094,7 @@ def get_incident_detail(
             Investigation,
             Investigation.incident_id == Incident.id,
         )
-        .where(Incident.id == incident_id)
+        .where(Incident.id == incident_id, owned_logs(user.id))
     ).first()
 
     if row is None:
@@ -1110,6 +1120,7 @@ def get_live_activity(
     application: str | None = Query(None),
     severity: str | None = Query(None),
     db: Session = Depends(get_db),
+    user = Depends(get_current_user),
 ):
 
     now = datetime.now(timezone.utc)
@@ -1129,6 +1140,8 @@ def get_live_activity(
     ).isoformat()
 
     condition = (
+        owned_logs(user.id)
+        &
         (Log.received_at >= hour_ago)
         &
         (Log.received_at <= now_text)
@@ -1188,7 +1201,7 @@ def get_live_activity(
     )
 
     saved_references = db.scalar(
-        select(func.count(SampleError.id))
+        select(func.count(SampleError.id)).where(SampleError.created_by == user.id)
     )
 
     # ==========================================
@@ -1350,12 +1363,13 @@ def get_live_activity(
 
     available_apps = db.scalars(
         select(Log.application)
+        .where(owned_logs(user.id))
         .distinct()
         .order_by(Log.application)
     ).all()
 
     return {
-        "activityAnomalies": get_activity_snapshot(application),
+        "activityAnomalies": get_activity_snapshot(application, user_id=user.id),
         "windowStart": hour_ago,
         "windowEnd": now_text,
         "logsChecked": stats.total,

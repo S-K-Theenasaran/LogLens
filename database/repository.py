@@ -13,12 +13,24 @@ from database.models import (
     UserPreference,
     SlackPreference,
     SlackDelivery,
+    RegisteredApplication,
 )
 
 
 # ==========================================
 # SAVE INCOMING LOG AND INCIDENT
 # ==========================================
+
+def resolve_log_owner(application_id, application_name):
+    if application_id is None:
+        # Trusted internal legacy messages are stored without customer access.
+        return None
+    with SessionLocal() as db:
+        row = db.get(RegisteredApplication, application_id)
+        if row is None or row.name != application_name:
+            raise ValueError("Invalid registered application identity")
+        return row.owner_id
+
 
 def save_log(log, incident=None):
 
@@ -29,32 +41,33 @@ def save_log(log, incident=None):
             log["id"]
         )
 
-        if existing_log is None:
+        if existing_log is not None:
+            return False
 
-            db.add(
-                Log(
-                    id=log["id"],
-                    timestamp=log["timestamp"],
-                    received_at=log["receivedAt"],
-                    application=log["application"],
-                    level=log["level"],
-                    message=log["message"],
-                    raw_log=log["rawLog"],
-                    is_error=log["isError"],
-                    severity=log.get("severity"),
-                    detection_method=log.get(
-                        "detectionMethod"
-                    ),
-                )
+        owner_id = log.get("ownerId")
+        db.add(
+            Log(
+                id=log["id"],
+                timestamp=log["timestamp"],
+                received_at=log["receivedAt"],
+                application=log["application"],
+                registered_application_id=log.get("registeredApplicationId"),
+                owner_id=owner_id,
+                level=log["level"],
+                message=log["message"],
+                raw_log=log["rawLog"],
+                is_error=log["isError"],
+                severity=log.get("severity"),
+                detection_method=log.get("detectionMethod"),
             )
-
-            db.flush()
+        )
+        db.flush()
 
 
         # Normal logs do not require notifications.
 
         if incident is None:
-            return
+            return True
 
 
         # Prevent duplicate incident creation.
@@ -65,7 +78,7 @@ def save_log(log, incident=None):
         )
 
         if existing_incident is not None:
-            return
+            return False
 
 
         # Save the detected incident.
@@ -76,12 +89,14 @@ def save_log(log, incident=None):
                 log_id=log["id"],
                 title=incident["title"],
                 severity=incident["severity"],
-                status="investigating",
+                status="investigating" if owner_id is not None else "failed",
             )
         )
 
         db.flush()
 
+        if owner_id is None:
+            return True
 
         severity = str(
             incident["severity"]
@@ -96,6 +111,7 @@ def save_log(log, incident=None):
             db,
             incident["id"],
             severity,
+            owner_id,
         )
 
 
@@ -107,7 +123,9 @@ def save_log(log, incident=None):
             db,
             incident["id"],
             severity,
+            owner_id,
         )
+        return True
 
 
 # ==========================================
@@ -118,6 +136,7 @@ def create_dashboard_notifications(
     db,
     incident_id,
     severity,
+    owner_id,
 ):
 
     severity_columns = {
@@ -156,8 +175,8 @@ def create_dashboard_notifications(
 
         .where(
 
+            User.id == owner_id,
             User.is_active.is_(True),
-
             or_(
 
                 UserPreference.user_id.is_(None),
@@ -196,6 +215,7 @@ def queue_slack_notifications(
     db,
     incident_id,
     severity,
+    owner_id,
 ):
 
     # Slack preferences are completely
@@ -251,8 +271,8 @@ def queue_slack_notifications(
 
         .where(
 
+            User.id == owner_id,
             User.is_active.is_(True),
-
             SlackPreference.slack_enabled.is_(True),
 
             SlackPreference.slack_user_id.is_not(None),

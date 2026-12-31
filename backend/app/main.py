@@ -223,10 +223,11 @@ def validate_stream_session(token):
 
     with SessionLocal() as db:
 
-        get_current_user(
+        user = get_current_user(
             token=token,
             db=db
         )
+        user_id = user.id
 
     try:
 
@@ -241,7 +242,7 @@ def validate_stream_session(token):
             }
         )
 
-        return float(payload["exp"])
+        return float(payload["exp"]), user_id
 
     except (
         jwt.InvalidTokenError,
@@ -262,7 +263,8 @@ def validate_stream_session(token):
 
 async def authenticated_event_stream(
     token,
-    expires_at
+    expires_at,
+    user_id,
 ):
 
     initial_event = {
@@ -271,7 +273,7 @@ async def authenticated_event_stream(
     }
 
     stream = event_stream.subscribe(
-        initial_event
+        initial_event, user_id
     )
 
     next_session_check = (
@@ -309,10 +311,12 @@ async def authenticated_event_stream(
 
                 try:
 
-                    await asyncio.to_thread(
+                    _, validated_user = await asyncio.to_thread(
                         validate_stream_session,
                         token
                     )
+                    if validated_user != user_id:
+                        break
 
                 except HTTPException:
 
@@ -377,7 +381,7 @@ async def events(
 
 ):
 
-    expires_at = await asyncio.to_thread(
+    expires_at, user_id = await asyncio.to_thread(
         validate_stream_session,
         token
     )
@@ -386,7 +390,8 @@ async def events(
 
         authenticated_event_stream(
             token,
-            expires_at
+            expires_at,
+            user_id,
         ),
 
         media_type="text/event-stream",
