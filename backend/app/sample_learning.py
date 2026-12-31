@@ -199,6 +199,7 @@ def save_references(batch, user, db):
     global _references
 
     from app.local_ai import normalize_message
+    from app.privacy import sanitize_text
 
     if not can_edit_references(user):
 
@@ -265,9 +266,9 @@ def save_references(batch, user, db):
 
             for example in batch.examples:
 
-                title = example.title.strip()
-                application = example.application.strip()
-                message = example.message.strip()
+                title = sanitize_text(example.title.strip())
+                application = sanitize_text(example.application.strip())
+                message = sanitize_text(example.message.strip(), redact_network_addresses=False)
 
                 clean_message = normalize_message(
                     message,
@@ -317,9 +318,9 @@ def save_references(batch, user, db):
                     message=message,
                     normalized_message=key[1],
                     severity=example.severity,
-                    note=example.note.strip(),
+                    note=sanitize_text(example.note.strip(), redact_network_addresses=False),
                     source=batch.source,
-                    source_filename=filename,
+                    source_filename=sanitize_text(filename) if filename else None,
                     created_by=user_id
                 )
 

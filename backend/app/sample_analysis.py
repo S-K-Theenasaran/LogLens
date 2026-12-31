@@ -14,6 +14,7 @@ from app.local_ai import (
 )
 
 from app.sample_learning import reference_key
+from app.privacy import sanitize_text
 
 
 MAX_BYTES = 10 * 1024 * 1024
@@ -49,7 +50,7 @@ def analysis_detector():
     return LocalErrorDetector()
 
 
-def parse_record(record, default_app, component_labels=False):
+def _parse_record(record, default_app, component_labels=False):
 
     if isinstance(record, dict):
 
@@ -96,7 +97,7 @@ def parse_record(record, default_app, component_labels=False):
             parsed = json.loads(text)
 
             if isinstance(parsed, dict):
-                return parse_record(parsed, default_app, component_labels)
+                return _parse_record(parsed, default_app, component_labels)
 
         except json.JSONDecodeError:
             pass
@@ -113,7 +114,7 @@ def parse_record(record, default_app, component_labels=False):
             )
 
             if fields.get("msg") or fields.get("message"):
-                return parse_record(fields, default_app, component_labels)
+                return _parse_record(fields, default_app, component_labels)
 
         except ValueError:
             pass
@@ -253,6 +254,24 @@ def parse_record(record, default_app, component_labels=False):
 
 
 
+def parse_record(record, default_app, component_labels=False):
+    log = _parse_record(record, default_app, component_labels)
+
+    if log is None:
+        return None
+
+    log["message"] = sanitize_text(
+        log["message"],
+        redact_network_addresses=False
+    )
+
+    for field in ("application", "component", "level"):
+        if field in log:
+            log[field] = sanitize_text(log[field])
+
+    return log
+
+
 def is_electron_log(filename):
 
     path = Path(filename)
@@ -346,6 +365,14 @@ def read_records(request):
         )
 
     content = request.content.lstrip("\ufeff")
+
+    if extension != ".json":
+        content = re.sub(
+            r"(?is)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)",
+            "[REDACTED_PRIVATE_KEY]",
+            content
+        )
+
 
     if extension == ".json":
 
@@ -492,10 +519,10 @@ def inspect_file_services(request, records):
         source = "filename"
 
     return {
-        "filename": request.filename,
+        "filename": sanitize_text(request.filename),
         "detectedApplications": detected[:100],
         "detectedApplicationCount": len(detected),
-        "suggestedApplication": suggested,
+        "suggestedApplication": sanitize_text(suggested),
         "applicationSource": source,
         "unlabelledRecords": unlabelled,
         "unparsedRecords": unparsed,
@@ -511,7 +538,7 @@ def analyse_file(request, owner_id=None):
         return inspect_file_services(request, records)
 
     selected_app = (
-        request.application.strip()
+        sanitize_text(request.application.strip())
         if request.serviceOnly
         else None
     )
@@ -612,7 +639,7 @@ def analyse_file(request, owner_id=None):
             severity = "Medium"
 
         candidates[key] = {
-            "title": str(
+            "title": sanitize_text(
                 result.get("title")
                 or "Unclassified error"
             )[:150],
@@ -644,7 +671,7 @@ def analyse_file(request, owner_id=None):
     )
 
     return {
-        "filename": request.filename,
+        "filename": sanitize_text(request.filename),
         "recordsReceived": len(records),
         "continuationLines": continuation_count(request, records),
         "recordsAnalysed": len(records) - skipped - excluded,

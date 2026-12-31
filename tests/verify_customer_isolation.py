@@ -1,4 +1,4 @@
-"""Run inside the rebuilt backend image, BEFORE upgrading the live database.
+﻿"""Run inside the rebuilt backend image, BEFORE upgrading the live database.
 
 Creates a randomly named, temporary PostgreSQL database; no test data is
 written to the staging database. Uses the actual customer API routes through
@@ -317,6 +317,89 @@ def run_tests():
             await first.aclose()
             await second.aclose()
     asyncio.run(stream_test())
+    import json
+    from types import SimpleNamespace
+    from database.models import SampleError
+    from app.sample_analysis import FileAnalysisRequest, read_records, analyse_file
+
+    request = FileAnalysisRequest(
+        filename="privacy-test.log",
+        content=(
+            "ERROR [Shared Service] Database failure SQLSTATE 53300; "
+            "password=fixture-upload-secret\n"
+            "-----BEGIN PRIVATE KEY-----\n"
+            "FIXTURE-PRIVATE-KEY-BODY\n"
+            "-----END PRIVATE KEY-----"
+        )
+    )
+
+    require(
+        "FIXTURE-PRIVATE-KEY-BODY" not in json.dumps(read_records(request)),
+        "Multiline private keys removed before record splitting"
+    )
+
+    fake_detector = SimpleNamespace(
+        classify=lambda log: {
+            "isError": True,
+            "severity": "High",
+            "title": "password=fixture-title-secret",
+            "detectionMethod": "test"
+        }
+    )
+
+    with patch("app.sample_analysis.analysis_detector", return_value=fake_detector):
+        result = analyse_file(request, owner_id=uid_a)
+
+    output = json.dumps(result)
+
+    require(
+        "fixture-upload-secret" not in output
+        and "fixture-title-secret" not in output
+        and "FIXTURE-PRIVATE-KEY-BODY" not in output
+        and "SQLSTATE 53300" in output,
+        "Uploaded error analysis sanitized with technical evidence preserved"
+    )
+
+    check_status(
+        a.post("/api/sample-errors", json={
+            "source": "file",
+            "sourceFilename": "sample-password=fixture-filename-secret.log",
+            "examples": [{
+                "application": "Shared Service",
+                "title": "Database failure password=fixture-reference-title",
+                "message": "Privacy regression marker password=fixture-reference-message",
+                "note": "token=fixture-reference-note",
+                "severity": "High"
+            }]
+        }),
+        200, "Save sanitized error reference"
+    )
+
+    with SessionLocal() as db:
+        rows = db.query(SampleError).filter(
+            SampleError.created_by == uid_a
+        ).all()
+
+        row = next(x for x in rows if "Privacy regression marker" in x.message)
+
+        stored = " ".join(str(value) for value in (
+            row.title,
+            row.message,
+            row.normalized_message,
+            row.note,
+            row.source_filename
+        ))
+
+        require(
+            all(secret not in stored for secret in (
+                "fixture-reference-title",
+                "fixture-reference-message",
+                "fixture-reference-note",
+                "fixture-filename-secret"
+            )),
+            "Confidential information excluded from stored references"
+        )
+
 
     from database.models import User
     from app.user_routes import password_hasher
