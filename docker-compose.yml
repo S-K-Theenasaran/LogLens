@@ -30,23 +30,43 @@ services:
       timeout: 10s
       retries: 10
 
+  migrate:
+    image: loglens-backend:staging
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Required}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   backend:
     image: loglens-backend:staging
     build:
       context: .
       dockerfile: backend/Dockerfile
     restart: unless-stopped
-    env_file:
-      - .env.staging
     environment:
+      DATABASE_URL: ${LOGLENS_RUNTIME_DATABASE_URL:?Required}
       RABBITMQ_URL: amqp://loglens:${RABBITMQ_PASSWORD}@rabbitmq:5672/
-      DATABASE_URL: ${DATABASE_URL:?Required}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Required}
       AUTH_COOKIE_SECURE: "false"
+      LOGLENS_ALLOW_LEGACY_INGESTION: "false"
+      SLACK_LINK_SECRET: ${SLACK_LINK_SECRET:-}
+      SLACK_ENABLED: ${SLACK_ENABLED:-false}
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
+      SLACK_TEAM_ID: ${SLACK_TEAM_ID:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_ALLOW_LOGS: ${GROQ_ALLOW_LOGS:-false}
+      LOGLENS_SAMPLE_EDITOR_EMAILS: ${LOGLENS_SAMPLE_EDITOR_EMAILS:-}
+      LOGLENS_APPLICATION_ADMIN_IDS: ${LOGLENS_APPLICATION_ADMIN_IDS:-}
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/openapi.json', timeout=5)"]
       interval: 10s
@@ -58,10 +78,11 @@ services:
     image: loglens-backend:staging
     restart: unless-stopped
     command: ["python", "-m", "app.slack_worker"]
-    env_file:
-      - .env.staging
     environment:
-      DATABASE_URL: ${DATABASE_URL:?Required}
+      DATABASE_URL: ${LOGLENS_RUNTIME_DATABASE_URL:?Required}
+      SLACK_ENABLED: ${SLACK_ENABLED:-false}
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
+      SLACK_TEAM_ID: ${SLACK_TEAM_ID:-}
     depends_on:
       postgres:
         condition: service_healthy
