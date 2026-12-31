@@ -317,6 +317,70 @@ def run_tests():
             await first.aclose()
             await second.aclose()
     asyncio.run(stream_test())
+
+    from database.models import User
+    from app.user_routes import password_hasher
+    from app.application_routes import hash_key
+
+    with SessionLocal() as db:
+        stored_user = db.get(User, uid_a)
+        stored_app = db.get(RegisteredApplication, app_a)
+
+        require(
+            stored_user.password_hash != password
+            and password_hasher.verify(password, stored_user.password_hash),
+            "Password stored as a verifiable hash"
+        )
+
+        require(
+            stored_app.key_digest == hash_key(key_a)
+            and stored_app.key_digest != key_a,
+            "Application API key stored as a digest"
+        )
+
+    check_status(
+        a.post("/api/applications", json={
+            "name": "password=fixture-secret"
+        }, headers=headers),
+        422, "Confidential application name rejected"
+    )
+
+    rotation = a.post(
+        f"/api/applications/{app_a}/rotate",
+        headers=headers
+    )
+
+    rotated = check_status(rotation, 200, "Rotate application API key")
+    new_key = rotated["apiKey"]
+
+    require(new_key != key_a, "Replacement key differs")
+    require(
+        rotation.headers.get("cache-control") == "no-store",
+        "Credential response cannot be cached"
+    )
+
+    with patch("app.ingestion_routes.publish_logs", fake_publish):
+        check_status(
+            a.post("/api/logs/ingest", headers={"X-API-Key": key_a},
+                   json={"application": "Shared Service",
+                         "level": "INFO", "message": "test"}),
+            401, "Old API key invalidated"
+        )
+
+        ingest(a, new_key, "Shared Service", "Replacement key test")
+
+        check_status(
+            a.post(f"/api/applications/{app_a}/revoke", headers=headers),
+            200, "Revoke application API key"
+        )
+
+        check_status(
+            a.post("/api/logs/ingest", headers={"X-API-Key": new_key},
+                   json={"application": "Shared Service",
+                         "level": "INFO", "message": "test"}),
+            401, "Revoked API key rejected"
+        )
+
     a.close()
     b.close()
     print("CUSTOMER ISOLATION ACCEPTANCE: PASSED", flush=True)

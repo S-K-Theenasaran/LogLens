@@ -17,6 +17,7 @@ from database.connection import get_db, engine, SessionLocal
 from database.models import RegisteredApplication, User, utc_now
 
 from app.user_routes import get_current_user
+from app.privacy import sanitize_text
 
 
 router = APIRouter(
@@ -116,6 +117,11 @@ class ApplicationRequest(BaseModel):
             or "]" in value
         ):
             raise ValueError("Invalid application name")
+
+        if sanitize_text(value) != value:
+            raise ValueError(
+                "Application names must not contain confidential data"
+            )
 
         return value
 
